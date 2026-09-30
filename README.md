@@ -6,6 +6,7 @@ privately to GitHub Packages under the `@janikgeist` scope.
 | Package | What it holds |
 |---|---|
 | [`@janikgeist/nexus-authz`](packages/authz) | Forwarded-identity, admin and delegation-JWT guards, `@CurrentIdentity()`, delegation token signing |
+| [`@janikgeist/nexus-messaging`](packages/messaging) | RabbitMQ publisher, transactional outbox and idempotent consumers |
 
 ## Using a package in a service
 
