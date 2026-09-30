@@ -16,6 +16,7 @@ import type { ResolvedMessagingOptions } from "./messaging-options";
 import {
   DEAD_LETTER_EXCHANGE,
   DELIVERY_LIMIT,
+  MAX_DELIVERIES,
   MESSAGING_OPTIONS,
 } from "./messaging-options";
 
@@ -165,9 +166,9 @@ export class MessageConsumers
         this.settle(() => channel.nack(msg, false, false));
         return;
       }
-      const attempt = deliveryCount(msg) + 1;
+      const delivery = deliveryCount(msg) + 1;
       this.logger.warn(
-        `${queue}: ${id} failed (attempt ${attempt}/${DELIVERY_LIMIT}): ${message(err)}`,
+        `${queue}: ${id} failed (delivery ${delivery}/${MAX_DELIVERIES}): ${message(err)}`,
       );
       this.settle(() => channel.nack(msg, false, true));
     }

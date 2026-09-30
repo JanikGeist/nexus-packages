@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { AmqpConnection } from "../src/amqp-connection";
 import { PoisonMessageError } from "../src/envelope";
 import type { ConsumerDefinition } from "../src/message-consumers";
@@ -109,6 +110,23 @@ describe("MessageConsumers", () => {
 
     expect(raw.nack).toHaveBeenCalledWith(msg, false, true);
     expect(store?.record).not.toHaveBeenCalled();
+  });
+
+  it("counts deliveries the way RabbitMQ 4 does: the first plus 5 retries", async () => {
+    const warn = jest.spyOn(Logger.prototype, "warn").mockImplementation();
+    const { deliver, handle } = await setup();
+    handle.mockRejectedValue(new Error("db down"));
+
+    await deliver(delivery(envelope({})));
+    await deliver(
+      delivery(envelope({}), { headers: { "x-delivery-count": 5 } }),
+    );
+
+    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([
+      expect.stringContaining("failed (delivery 1/6): db down"),
+      expect.stringContaining("failed (delivery 6/6): db down"),
+    ]);
+    warn.mockRestore();
   });
 
   it("parks a message the handler marks as poison", async () => {

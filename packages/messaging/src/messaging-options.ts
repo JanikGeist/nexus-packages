@@ -5,8 +5,13 @@ export const EVENTS_EXCHANGE = "nexus.events";
 export const COMMANDS_EXCHANGE = "nexus.commands";
 export const DEAD_LETTER_EXCHANGE = "nexus.dlx";
 
-/** Deliveries before a quorum queue dead-letters a message. */
+/**
+ * The quorum queues' `x-delivery-limit`. RabbitMQ 4 counts it as failed
+ * *re*deliveries: a message that keeps failing is delivered `MAX_DELIVERIES`
+ * times (the first delivery plus 5 retries) before it is dead-lettered.
+ */
 export const DELIVERY_LIMIT = 5;
+export const MAX_DELIVERIES = DELIVERY_LIMIT + 1;
 
 const SERVICE_NAME = /^[a-z][a-z0-9-]*$/;
 const DEFAULT_PREFETCH = 10;

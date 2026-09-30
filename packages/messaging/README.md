@@ -138,9 +138,11 @@ export class FileCleanup implements OnModuleInit {
 }
 ```
 
-- The queue `<serviceName>.<purpose>` is a durable quorum queue with a delivery
-  limit of 5. Its parking queue `<queue>.dlq` is bound to `nexus.dlx`.
-- A handler that throws is requeued; after 5 deliveries the message is parked.
+- The queue `<serviceName>.<purpose>` is a durable quorum queue with
+  `x-delivery-limit: 5`. Its parking queue `<queue>.dlq` is bound to `nexus.dlx`.
+- A handler that throws is requeued. RabbitMQ 4 counts the limit as retries, so a
+  message that keeps failing is delivered 6 times (the first delivery plus 5
+  retries) and then parked. The log line counts `delivery n/6`.
 - A failed `validate`, an unparseable body, a missing `user_id`, or a
   `PoisonMessageError` from the handler parks the message immediately.
 - Handled message ids are recorded per queue and a redelivered duplicate is acked
