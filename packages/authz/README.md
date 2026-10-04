@@ -81,3 +81,31 @@ await fetch(`${NOTIFICATIONS_URL}/internal/notifications`, {
 
 The format is pinned by `test/contract.spec.ts`; changing it needs a coordinated
 release of every service and nexus-user.
+
+## MCP tools (`@janikgeist/nexus-authz/mcp`)
+
+Routes opt in as tools for AI clients (nexus-mcp reads them from the service's
+`/openapi.json`). Needs `@nestjs/swagger`, so it has its own entry point.
+
+```ts
+import { ApiParam } from "@nestjs/swagger";
+import { McpTool } from "@janikgeist/nexus-authz/mcp";
+
+@Get(":id")
+@ApiParam({ name: "id", format: "uuid" })
+@McpTool({ name: "get", description: "One of your todos, with its labels" })
+get(@CurrentIdentity() identity: Identity, @Param("id") id: string) { … }
+```
+
+- `name` becomes `<service>.<name>` in nexus-mcp; `description` is what the model sees.
+- GET tools run with `nexus:read`. Any other method needs its own `scope` (`<service>:<action>`); `sensitive: true` asks the user before each call.
+- Only routes on the caller's own data: never `/admin`, `/internal`, `AdminGuard` or `DelegationGuard`. Every path parameter needs a `format`, `pattern` or `enum`.
+
+Enforce it in the service's tests, so CI fails on a mistake:
+
+```ts
+import { checkMcpToolGuards, checkMcpToolsInDocument } from "@janikgeist/nexus-authz/mcp";
+
+expect(checkMcpToolsInDocument(SwaggerModule.createDocument(app, config))).toEqual([]);
+expect(checkMcpToolGuards([TodosController, LabelsController])).toEqual([]);
+```

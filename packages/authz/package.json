@@ -1,10 +1,28 @@
 {
   "name": "@janikgeist/nexus-authz",
-  "version": "0.1.0",
-  "description": "Forwarded-identity, admin and delegation-JWT guards plus delegation token signing for the NexusOfConstructs NestJS services",
+  "version": "0.2.0",
+  "description": "Forwarded-identity, admin and delegation-JWT guards, delegation token signing and the MCP tool decorator for the NexusOfConstructs NestJS services",
   "license": "UNLICENSED",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp/index.d.ts",
+      "default": "./dist/mcp/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "mcp": [
+        "dist/mcp/index.d.ts"
+      ]
+    }
+  },
   "files": [
     "dist"
   ],
@@ -29,6 +47,12 @@
     "jsonwebtoken": "^9.0.2"
   },
   "peerDependencies": {
-    "@nestjs/common": ">=10.0.0 <12.0.0"
+    "@nestjs/common": ">=10.0.0 <12.0.0",
+    "@nestjs/swagger": ">=8.0.0 <12.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@nestjs/swagger": {
+      "optional": true
+    }
   }
 }
