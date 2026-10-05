@@ -6,6 +6,10 @@ export {
   MCP_TOOL_METADATA,
   McpTool,
 } from "./mcp-tool.decorator";
-export type { McpToolExtension, McpToolOptions } from "./mcp-tool.decorator";
+export type {
+  McpToolExtension,
+  McpToolOptions,
+  McpToolPreview,
+} from "./mcp-tool.decorator";
 export { checkMcpToolGuards, checkMcpToolsInDocument } from "./check-mcp-tools";
 export type { OpenApiDocumentLike } from "./check-mcp-tools";

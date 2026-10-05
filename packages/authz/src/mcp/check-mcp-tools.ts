@@ -87,6 +87,18 @@ export function checkMcpToolsInDocument(
         }
       }
 
+      // The approval page fills the preview path from the tool's arguments.
+      for (const placeholder of (tool.preview?.path ?? "").matchAll(
+        /\{([^}]+)\}/g,
+      )) {
+        const name = placeholder[1];
+        if (!params.some((p) => p.in === "path" && p.name === name)) {
+          problems.push(
+            `${where}: preview placeholder "${name}" is not a path parameter of the tool`,
+          );
+        }
+      }
+
       if (
         method !== "get" &&
         (tool.scope === undefined || tool.scope === MCP_READ_SCOPE)

@@ -40,6 +40,7 @@ class GoodController {
     description: "Marks it done",
     scope: "things:write",
     sensitive: true,
+    preview: { path: "/api/things/{id}", title: "name", details: ["dueDate"] },
     destructiveHint: false,
     idempotentHint: true,
   })
@@ -99,6 +100,11 @@ describe("@McpTool", () => {
       description: "Marks it done",
       scope: "things:write",
       sensitive: true,
+      preview: {
+        path: "/api/things/{id}",
+        title: "name",
+        details: ["dueDate"],
+      },
       destructiveHint: false,
       idempotentHint: true,
     });
@@ -109,6 +115,28 @@ describe("@McpTool", () => {
     [{ name: "List", description: "x" }, /name "List"/],
     [{ name: "list", description: "  " }, /description is required/],
     [{ name: "list", description: "x", scope: "write" }, /scope "write"/],
+    [
+      { name: "del", description: "x", scope: "things:write", sensitive: true },
+      /sensitive tool needs a preview/,
+    ],
+    [
+      {
+        name: "del",
+        description: "x",
+        sensitive: true,
+        preview: { path: "/api/things/../admin", title: "name" },
+      },
+      /preview path/,
+    ],
+    [
+      {
+        name: "del",
+        description: "x",
+        sensitive: true,
+        preview: { path: "/api/things/{id}", title: "a.b" },
+      },
+      /preview field "a.b"/,
+    ],
   ])("refuses invalid options %j at decoration time", (options, message) => {
     expect(() => McpTool(options)).toThrow(message);
   });
@@ -141,6 +169,30 @@ describe("checkMcpToolsInDocument", () => {
       expect.stringMatching(
         /^POST \/admin \(create\): a POST tool needs its own scope, not nexus:read/,
       ),
+    ]);
+  });
+
+  it("reports a preview placeholder that isn't a path parameter of the tool", () => {
+    const doc = {
+      paths: {
+        "/{id}": {
+          delete: {
+            parameters: [
+              { name: "id", in: "path", schema: { format: "uuid" } },
+            ],
+            "x-mcp": {
+              name: "del",
+              description: "x",
+              scope: "things:write",
+              sensitive: true,
+              preview: { path: "/api/things/{thingId}", title: "name" },
+            },
+          },
+        },
+      },
+    } as OpenApiDocumentLike;
+    expect(checkMcpToolsInDocument(doc)).toEqual([
+      'DELETE /{id} (del): preview placeholder "thingId" is not a path parameter of the tool',
     ]);
   });
 
