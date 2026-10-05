@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import {
+  Body,
   Controller,
   Delete,
   Get,
@@ -8,7 +9,12 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
-import { ApiParam, DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import {
+  ApiParam,
+  ApiProperty,
+  DocumentBuilder,
+  SwaggerModule,
+} from "@nestjs/swagger";
 import { AdminGuard, ForwardedIdentityGuard } from "../src";
 import {
   McpTool,
@@ -51,6 +57,44 @@ class GoodController {
   @Delete(":id")
   remove(@Param("id") id: string) {
     return id;
+  }
+}
+
+class BatchDto {
+  @ApiProperty({ type: [String], format: "uuid", maxItems: 20 })
+  ids!: string[];
+}
+
+class LooseBatchDto {
+  @ApiProperty({ type: [String] })
+  ids!: string[];
+}
+
+@Controller("batch")
+@UseGuards(ForwardedIdentityGuard)
+class BatchController {
+  @Post("delete")
+  @McpTool({
+    name: "delete_many",
+    description: "Deletes several of your things",
+    scope: "things:write",
+    sensitive: true,
+    preview: { path: "/api/things/{ids}", title: "name" },
+  })
+  deleteMany(@Body() dto: BatchDto) {
+    return dto;
+  }
+
+  @Post("loose")
+  @McpTool({
+    name: "delete_loose",
+    description: "Deletes several of your things",
+    scope: "things:write",
+    sensitive: true,
+    preview: { path: "/api/things/{ids}", title: "name" },
+  })
+  deleteLoose(@Body() dto: LooseBatchDto) {
+    return dto;
   }
 }
 
@@ -192,7 +236,48 @@ describe("checkMcpToolsInDocument", () => {
       },
     } as OpenApiDocumentLike;
     expect(checkMcpToolsInDocument(doc)).toEqual([
-      'DELETE /{id} (del): preview placeholder "thingId" is not a path parameter of the tool',
+      'DELETE /{id} (del): preview placeholder "thingId" is not a path parameter or body field of the tool',
+    ]);
+  });
+
+  it("accepts a list preview over an array body field of uuids with maxItems, and nothing looser", async () => {
+    expect(checkMcpToolsInDocument(await documentFor(BatchController))).toEqual(
+      [
+        'POST /batch/loose (delete_loose): preview placeholder "ids" must be an array of uuid strings with maxItems',
+      ],
+    );
+  });
+
+  it("allows only one list placeholder per preview", () => {
+    const list = {
+      type: "array",
+      maxItems: 5,
+      items: { type: "string", format: "uuid" },
+    };
+    const doc = {
+      paths: {
+        "/batch": {
+          post: {
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: { properties: { a: list, b: list } },
+                },
+              },
+            },
+            "x-mcp": {
+              name: "two",
+              description: "x",
+              scope: "things:write",
+              sensitive: true,
+              preview: { path: "/api/things/{a}/{b}", title: "name" },
+            },
+          },
+        },
+      },
+    } as OpenApiDocumentLike;
+    expect(checkMcpToolsInDocument(doc)).toEqual([
+      "POST /batch (two): a preview may list only one array field",
     ]);
   });
 

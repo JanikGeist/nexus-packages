@@ -27,11 +27,21 @@ interface OpenApiParameter {
   schema?: { format?: string; pattern?: string; enum?: unknown[] };
   $ref?: string;
 }
+interface OpenApiSchema {
+  $ref?: string;
+  type?: string;
+  format?: string;
+  maxItems?: number;
+  items?: OpenApiSchema;
+  properties?: Record<string, OpenApiSchema>;
+}
 interface OpenApiOperation {
   parameters?: OpenApiParameter[];
+  requestBody?: { content?: Record<string, { schema?: OpenApiSchema }> };
   [MCP_TOOL_EXTENSION]?: McpToolExtension;
 }
 export interface OpenApiDocumentLike {
+  components?: { schemas?: Record<string, OpenApiSchema> };
   paths: Record<
     string,
     Partial<Record<(typeof METHODS)[number], OpenApiOperation>> & {
@@ -87,16 +97,33 @@ export function checkMcpToolsInDocument(
         }
       }
 
-      // The approval page fills the preview path from the tool's arguments.
+      // The approval page fills the preview path from the tool's arguments:
+      // path parameters, or one array body field of ids (one read per id).
+      let listPlaceholders = 0;
       for (const placeholder of (tool.preview?.path ?? "").matchAll(
         /\{([^}]+)\}/g,
       )) {
-        const name = placeholder[1];
-        if (!params.some((p) => p.in === "path" && p.name === name)) {
+        const name = placeholder[1] ?? "";
+        if (params.some((p) => p.in === "path" && p.name === name)) continue;
+        const field = bodyField(document, operation, name);
+        if (!field) {
           problems.push(
-            `${where}: preview placeholder "${name}" is not a path parameter of the tool`,
+            `${where}: preview placeholder "${name}" is not a path parameter or body field of the tool`,
           );
+        } else if (
+          field.type !== "array" ||
+          resolve(document, field.items)?.format !== "uuid" ||
+          field.maxItems === undefined
+        ) {
+          problems.push(
+            `${where}: preview placeholder "${name}" must be an array of uuid strings with maxItems`,
+          );
+        } else {
+          listPlaceholders += 1;
         }
+      }
+      if (listPlaceholders > 1) {
+        problems.push(`${where}: a preview may list only one array field`);
       }
 
       if (
@@ -144,6 +171,26 @@ export function checkMcpToolGuards(controllers: Type[]): string[] {
     }
   }
   return problems;
+}
+
+function resolve(
+  document: OpenApiDocumentLike,
+  schema: OpenApiSchema | undefined,
+): OpenApiSchema | undefined {
+  const ref = schema?.$ref?.match(/^#\/components\/schemas\/(.+)$/)?.[1];
+  return ref ? document.components?.schemas?.[ref] : schema;
+}
+
+function bodyField(
+  document: OpenApiDocumentLike,
+  operation: OpenApiOperation,
+  name: string,
+): OpenApiSchema | undefined {
+  const body = resolve(
+    document,
+    operation.requestBody?.content?.["application/json"]?.schema,
+  );
+  return resolve(document, body?.properties?.[name]);
 }
 
 function guardNames(target: object): string[] {
