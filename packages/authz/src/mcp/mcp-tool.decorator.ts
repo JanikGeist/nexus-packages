@@ -10,6 +10,24 @@ export const MCP_READ_SCOPE = "nexus:read";
 
 const NAME = /^[a-z][a-z0-9_]{0,47}$/;
 const SCOPE = /^[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*$/;
+/** A public API path with `{param}` placeholders, no `..`, query or encoding. */
+const PREVIEW_PATH =
+  /^\/api\/[a-z][a-z0-9-]*(\/([A-Za-z0-9_-]+|\{[A-Za-z][A-Za-z0-9_]*\}))*$/;
+const FIELD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+/**
+ * What the approval page shows for a sensitive call: the real item the call
+ * would affect, read with the user's own session, rather than what the AI
+ * claims. `path` is the public read route (e.g. `/api/todos/{id}`); its
+ * placeholders are filled from the tool's arguments of the same name.
+ */
+export interface McpToolPreview {
+  path: string;
+  /** Response field shown as the item's name, e.g. `title`. */
+  title: string;
+  /** Further response fields shown next to it, e.g. `["dueDate"]`. */
+  details?: string[];
+}
 
 export interface McpToolOptions {
   /**
@@ -24,8 +42,10 @@ export interface McpToolOptions {
    * other method must name its own `<service>:<action>` scope, never `nexus:read`.
    */
   scope?: string;
-  /** Asks the user before every call (approval flow, TKT-76). */
+  /** Asks the user before every call (approval flow). Needs `preview`. */
   sensitive?: boolean;
+  /** For sensitive tools: what the approval page reads to show the real item. */
+  preview?: McpToolPreview;
   /**
    * MCP tool annotation hints for the client, never a control. nexus-mcp
    * derives them from the method when absent (POST additive and not
@@ -42,6 +62,7 @@ export interface McpToolExtension {
   description: string;
   scope?: string;
   sensitive?: boolean;
+  preview?: McpToolPreview;
   destructiveHint?: boolean;
   idempotentHint?: boolean;
 }
@@ -62,6 +83,19 @@ export function McpTool(options: McpToolOptions): MethodDecorator {
   if (options.scope !== undefined && !SCOPE.test(options.scope)) {
     problems.push(`scope "${options.scope}" must look like <service>:<action>`);
   }
+  if (options.sensitive && !options.preview) {
+    problems.push("a sensitive tool needs a preview of what it affects");
+  }
+  if (options.preview) {
+    const { path, title, details = [] } = options.preview;
+    if (!PREVIEW_PATH.test(path)) {
+      problems.push(`preview path "${path}" must look like /api/<service>/...`);
+    }
+    for (const field of [title, ...details]) {
+      if (!FIELD.test(field))
+        problems.push(`preview field "${field}" is invalid`);
+    }
+  }
   if (problems.length > 0) {
     throw new Error(
       `@McpTool(${JSON.stringify(options.name)}): ${problems.join("; ")}`,
@@ -73,6 +107,17 @@ export function McpTool(options: McpToolOptions): MethodDecorator {
     description: options.description.trim(),
     ...(options.scope !== undefined ? { scope: options.scope } : {}),
     ...(options.sensitive ? { sensitive: true } : {}),
+    ...(options.preview
+      ? {
+          preview: {
+            path: options.preview.path,
+            title: options.preview.title,
+            ...(options.preview.details?.length
+              ? { details: [...options.preview.details] }
+              : {}),
+          },
+        }
+      : {}),
     ...(options.destructiveHint !== undefined
       ? { destructiveHint: options.destructiveHint }
       : {}),
