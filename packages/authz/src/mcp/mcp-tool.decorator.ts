@@ -20,6 +20,10 @@ const FIELD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
  * would affect, read with the user's own session, rather than what the AI
  * claims. `path` is the public read route (e.g. `/api/todos/{id}`); its
  * placeholders are filled from the tool's arguments of the same name.
+ *
+ * For a batch tool, one placeholder may name an array body field of UUIDs
+ * (`/api/todos/{ids}` with `ids: string[]`): the page then reads one item per
+ * element. The field needs `format: "uuid"` items and a `maxItems`.
  */
 export interface McpToolPreview {
   path: string;
