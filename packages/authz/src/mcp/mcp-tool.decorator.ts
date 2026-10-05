@@ -26,6 +26,14 @@ export interface McpToolOptions {
   scope?: string;
   /** Asks the user before every call (approval flow, TKT-76). */
   sensitive?: boolean;
+  /**
+   * MCP tool annotation hints for the client, never a control. nexus-mcp
+   * derives them from the method when absent (POST additive and not
+   * idempotent; PUT, PATCH and DELETE destructive and idempotent). Set them
+   * when a route differs, e.g. a POST that overwrites state.
+   */
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
 }
 
 /** The `x-mcp` extension as it appears in the service's OpenAPI document. */
@@ -34,6 +42,8 @@ export interface McpToolExtension {
   description: string;
   scope?: string;
   sensitive?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
 }
 
 /**
@@ -63,6 +73,12 @@ export function McpTool(options: McpToolOptions): MethodDecorator {
     description: options.description.trim(),
     ...(options.scope !== undefined ? { scope: options.scope } : {}),
     ...(options.sensitive ? { sensitive: true } : {}),
+    ...(options.destructiveHint !== undefined
+      ? { destructiveHint: options.destructiveHint }
+      : {}),
+    ...(options.idempotentHint !== undefined
+      ? { idempotentHint: options.idempotentHint }
+      : {}),
   };
   return applyDecorators(
     SetMetadata(MCP_TOOL_METADATA, extension),

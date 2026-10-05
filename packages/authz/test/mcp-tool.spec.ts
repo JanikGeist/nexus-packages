@@ -40,6 +40,8 @@ class GoodController {
     description: "Marks it done",
     scope: "things:write",
     sensitive: true,
+    destructiveHint: false,
+    idempotentHint: true,
   })
   complete(@Param("id") id: string) {
     return id;
@@ -97,6 +99,8 @@ describe("@McpTool", () => {
       description: "Marks it done",
       scope: "things:write",
       sensitive: true,
+      destructiveHint: false,
+      idempotentHint: true,
     });
     expect(doc.paths["/{id}"]?.delete?.["x-mcp"]).toBeUndefined();
   });
