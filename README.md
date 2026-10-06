@@ -7,6 +7,7 @@ privately to GitHub Packages under the `@janikgeist` scope.
 |---|---|
 | [`@janikgeist/nexus-authz`](packages/authz) | Forwarded-identity, admin and delegation-JWT guards, `@CurrentIdentity()`, delegation token signing |
 | [`@janikgeist/nexus-messaging`](packages/messaging) | RabbitMQ publisher, transactional outbox and idempotent consumers |
+| [`@janikgeist/nexus-http`](packages/http) | RFC 9457 Problem Details errors: exception filter, validation factory, Swagger schema |
 
 ## Using a package in a service
 

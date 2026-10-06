@@ -1,0 +1,59 @@
+{
+  "name": "@janikgeist/nexus-http",
+  "version": "0.1.0",
+  "description": "RFC 9457 Problem Details error responses (exception filter, validation errors, Swagger schema) for the NexusOfConstructs NestJS services",
+  "license": "UNLICENSED",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./swagger": {
+      "types": "./dist/swagger/index.d.ts",
+      "default": "./dist/swagger/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "swagger": [
+        "dist/swagger/index.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JanikGeist/nexus-packages.git",
+    "directory": "packages/http"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "jest",
+    "prepack": "npm run build"
+  },
+  "peerDependencies": {
+    "@nestjs/common": ">=10.0.0 <12.0.0",
+    "@nestjs/swagger": ">=8.0.0 <12.0.0",
+    "class-validator": ">=0.14.0 <1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@nestjs/swagger": {
+      "optional": true
+    },
+    "class-validator": {
+      "optional": true
+    }
+  }
+}
