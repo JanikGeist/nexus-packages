@@ -14,6 +14,8 @@ const SCOPE = /^[a-z][a-z0-9_-]*:[a-z][a-z0-9_-]*$/;
 const PREVIEW_PATH =
   /^\/api\/[a-z][a-z0-9-]*(\/([A-Za-z0-9_-]+|\{[A-Za-z][A-Za-z0-9_]*\}))*$/;
 const FIELD = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+/** Plain consequence text with exactly one `{count}`; no markup, links or other placeholders. */
+const CONSEQUENCE_TEXT = /^[^{}<>]*\{count\}[^{}<>]*$/;
 
 /**
  * What the approval page shows for a sensitive call: the real item the call
@@ -31,6 +33,22 @@ export interface McpToolPreview {
   title: string;
   /** Further response fields shown next to it, e.g. `["dueDate"]`. */
   details?: string[];
+  /** A side effect worth knowing before approving, e.g. how many plan entries change. */
+  consequence?: McpToolConsequence;
+}
+
+/**
+ * What else the call changes, as a count read from the service: `path` is a
+ * public GET route that is itself an `@McpTool` (the mcp-gate lets only tools
+ * through), with the same placeholders as the preview; `count` names the
+ * numeric response field; `text` is shown with `{count}` filled in, only when
+ * the count is above 0. E.g. `{ path: "/api/meals/recipes/{id}/plan-usage",
+ * count: "entries", text: "{count} plan entries become one-off items" }`.
+ */
+export interface McpToolConsequence {
+  path: string;
+  count: string;
+  text: string;
 }
 
 export interface McpToolOptions {
@@ -99,6 +117,25 @@ export function McpTool(options: McpToolOptions): MethodDecorator {
       if (!FIELD.test(field))
         problems.push(`preview field "${field}" is invalid`);
     }
+    const consequence = options.preview.consequence;
+    if (consequence) {
+      if (!PREVIEW_PATH.test(consequence.path)) {
+        problems.push(
+          `consequence path "${consequence.path}" must look like /api/<service>/...`,
+        );
+      }
+      if (!FIELD.test(consequence.count)) {
+        problems.push(`consequence count "${consequence.count}" is invalid`);
+      }
+      if (
+        consequence.text.length > 120 ||
+        !CONSEQUENCE_TEXT.test(consequence.text)
+      ) {
+        problems.push(
+          "consequence text must be plain, at most 120 characters, with one {count}",
+        );
+      }
+    }
   }
   if (problems.length > 0) {
     throw new Error(
@@ -118,6 +155,9 @@ export function McpTool(options: McpToolOptions): MethodDecorator {
             title: options.preview.title,
             ...(options.preview.details?.length
               ? { details: [...options.preview.details] }
+              : {}),
+            ...(options.preview.consequence
+              ? { consequence: { ...options.preview.consequence } }
               : {}),
           },
         }
