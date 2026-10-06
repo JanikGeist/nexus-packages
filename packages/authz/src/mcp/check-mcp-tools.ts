@@ -125,6 +125,17 @@ export function checkMcpToolsInDocument(
       if (listPlaceholders > 1) {
         problems.push(`${where}: a preview may list only one array field`);
       }
+      // The consequence is read once per call, so only path parameters fill it.
+      for (const placeholder of (
+        tool.preview?.consequence?.path ?? ""
+      ).matchAll(/\{([^}]+)\}/g)) {
+        const name = placeholder[1] ?? "";
+        if (!params.some((p) => p.in === "path" && p.name === name)) {
+          problems.push(
+            `${where}: consequence placeholder "${name}" is not a path parameter of the tool`,
+          );
+        }
+      }
 
       if (
         method !== "get" &&

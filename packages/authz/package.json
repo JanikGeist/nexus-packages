@@ -1,6 +1,6 @@
 {
   "name": "@janikgeist/nexus-authz",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Forwarded-identity, admin and delegation-JWT guards, delegation token signing and the MCP tool decorator for the NexusOfConstructs NestJS services",
   "license": "UNLICENSED",
   "main": "dist/index.js",

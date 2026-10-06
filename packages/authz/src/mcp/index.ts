@@ -7,6 +7,7 @@ export {
   McpTool,
 } from "./mcp-tool.decorator";
 export type {
+  McpToolConsequence,
   McpToolExtension,
   McpToolOptions,
   McpToolPreview,

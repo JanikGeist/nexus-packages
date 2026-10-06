@@ -46,7 +46,16 @@ class GoodController {
     description: "Marks it done",
     scope: "things:write",
     sensitive: true,
-    preview: { path: "/api/things/{id}", title: "name", details: ["dueDate"] },
+    preview: {
+      path: "/api/things/{id}",
+      title: "name",
+      details: ["dueDate"],
+      consequence: {
+        path: "/api/things/{id}/usage",
+        count: "entries",
+        text: "{count} plan entries change",
+      },
+    },
     destructiveHint: false,
     idempotentHint: true,
   })
@@ -148,6 +157,11 @@ describe("@McpTool", () => {
         path: "/api/things/{id}",
         title: "name",
         details: ["dueDate"],
+        consequence: {
+          path: "/api/things/{id}/usage",
+          count: "entries",
+          text: "{count} plan entries change",
+        },
       },
       destructiveHint: false,
       idempotentHint: true,
@@ -180,6 +194,40 @@ describe("@McpTool", () => {
         preview: { path: "/api/things/{id}", title: "a.b" },
       },
       /preview field "a.b"/,
+    ],
+    [
+      {
+        name: "x",
+        description: "x",
+        sensitive: true,
+        preview: {
+          path: "/api/things/{id}",
+          title: "name",
+          consequence: {
+            path: "/api/things/{id}/usage",
+            count: "entries",
+            text: "<b>{count}</b> entries change",
+          },
+        },
+      },
+      /consequence text must be plain/,
+    ],
+    [
+      {
+        name: "x",
+        description: "x",
+        sensitive: true,
+        preview: {
+          path: "/api/things/{id}",
+          title: "name",
+          consequence: {
+            path: "/api/things/../usage",
+            count: "entries",
+            text: "{count} entries change",
+          },
+        },
+      },
+      /consequence path/,
     ],
   ])("refuses invalid options %j at decoration time", (options, message) => {
     expect(() => McpTool(options)).toThrow(message);
@@ -246,6 +294,38 @@ describe("checkMcpToolsInDocument", () => {
         'POST /batch/loose (delete_loose): preview placeholder "ids" must be an array of uuid strings with maxItems',
       ],
     );
+  });
+
+  it("passes a consequence through and checks its placeholders", () => {
+    const doc = {
+      paths: {
+        "/{id}": {
+          delete: {
+            parameters: [
+              { name: "id", in: "path", schema: { format: "uuid" } },
+            ],
+            "x-mcp": {
+              name: "del",
+              description: "x",
+              scope: "things:write",
+              sensitive: true,
+              preview: {
+                path: "/api/things/{id}",
+                title: "name",
+                consequence: {
+                  path: "/api/things/{other}/usage",
+                  count: "entries",
+                  text: "{count} entries change",
+                },
+              },
+            },
+          },
+        },
+      },
+    } as OpenApiDocumentLike;
+    expect(checkMcpToolsInDocument(doc)).toEqual([
+      'DELETE /{id} (del): consequence placeholder "other" is not a path parameter of the tool',
+    ]);
   });
 
   it("allows only one list placeholder per preview", () => {
