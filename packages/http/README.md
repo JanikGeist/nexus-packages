@@ -1,0 +1,78 @@
+# @janikgeist/nexus-http
+
+Error responses for the NexusOfConstructs NestJS services: every error is an
+[RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details object with
+`Content-Type: application/problem+json`, as the Engineering Guidelines (2.4) require.
+
+```json
+{
+  "type": "about:blank",
+  "title": "Not Found",
+  "status": 404,
+  "detail": "Recipe not found",
+  "instance": "/api/meals/recipes/5f0c…"
+}
+```
+
+## Setup
+
+Register the filter and the validation factory once, in `configureApp()`:
+
+```ts
+import { ValidationPipe } from "@nestjs/common";
+import {
+  ProblemDetailsFilter,
+  problemValidationExceptionFactory,
+} from "@janikgeist/nexus-http";
+
+export function configureApp(app: NestExpressApplication): void {
+  app.useGlobalFilters(new ProblemDetailsFilter());
+  app.useGlobalPipes(
+    new ValidationPipe({
+      transform: true,
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      exceptionFactory: problemValidationExceptionFactory,
+    }),
+  );
+}
+```
+
+## What the filter does
+
+| Thrown | Response |
+|---|---|
+| `NotFoundException("Recipe not found")` and other Nest 4xx exceptions | That status, the message as `detail` (the status phrase if there is none) |
+| `ProblemException` | Its `type`, `title`, `detail` and extension members, as given |
+| A validation failure (with the factory above) | 400, `errors: [{ field, message }]` with paths like `lines[2].amount`; `detail` is the single message or `"3 fields are invalid"` |
+| A body over the parser limit / invalid JSON | 413 / 400 |
+| Prisma `P2025` (record not found) / `P2002` (unique violation) | 404 / 409 |
+| Anything else, and every 5xx | 5xx with a generic `detail`; the real error is logged once with its stack |
+
+`instance` is the request path, prefixed with `X-Forwarded-Prefix` (set by
+Traefik's strip-prefix middleware) so it matches the URL the client called.
+Non-HTTP contexts are rethrown untouched, and a response whose headers were
+already sent (SSE, downloads) is just ended.
+
+## Specific problem types
+
+When the frontend has to react to one problem in particular, give it its own type
+and list it in the service README:
+
+```ts
+import { ProblemException, problemType } from "@janikgeist/nexus-http";
+
+throw new ProblemException({
+  status: 409,
+  type: problemType("ingredient-in-use"), // https://nexusofconstructs.de/problems/ingredient-in-use
+  title: "Ingredient in use",
+  detail: "Remove it from 3 recipes first",
+  extensions: { recipeCount: 3 },
+});
+```
+
+## OpenAPI
+
+`@janikgeist/nexus-http/swagger` exports `ProblemDetailsDto` and
+`ValidationProblemDto` for `@ApiNotFoundResponse({ type: ProblemDetailsDto })` etc.
+It needs `@nestjs/swagger`; the main entry point doesn't.
