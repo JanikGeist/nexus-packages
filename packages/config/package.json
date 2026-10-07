@@ -1,0 +1,43 @@
+{
+  "name": "@janikgeist/nexus-config",
+  "version": "0.1.0",
+  "description": "Shared ESLint (flat config), Prettier and tsconfig presets for the NexusOfConstructs TypeScript repos",
+  "license": "UNLICENSED",
+  "exports": {
+    "./eslint": "./dist/eslint.mjs",
+    "./prettier": "./dist/prettier.json",
+    "./tsconfig.base.json": "./dist/tsconfig.base.json",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JanikGeist/nexus-packages.git",
+    "directory": "packages/config"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "rm -rf dist && cp -r src dist",
+    "typecheck": "node --check src/eslint.mjs",
+    "test": "node --test test/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-prettier": "^5.5.6",
+    "globals": "^16.5.0",
+    "typescript-eslint": "^8.46.0"
+  },
+  "peerDependencies": {
+    "eslint": "^9.0.0",
+    "prettier": "^3.0.0",
+    "typescript": ">=5.0.0"
+  }
+}

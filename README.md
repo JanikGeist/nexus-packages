@@ -8,6 +8,7 @@ privately to GitHub Packages under the `@janikgeist` scope.
 | [`@janikgeist/nexus-authz`](packages/authz) | Forwarded-identity, admin and delegation-JWT guards, `@CurrentIdentity()`, delegation token signing |
 | [`@janikgeist/nexus-messaging`](packages/messaging) | RabbitMQ publisher, transactional outbox and idempotent consumers |
 | [`@janikgeist/nexus-http`](packages/http) | RFC 9457 Problem Details errors: exception filter, validation factory, Swagger schema |
+| [`@janikgeist/nexus-config`](packages/config) | Shared ESLint (flat config), Prettier and tsconfig presets |
 
 ## Using a package in a service
 
@@ -38,7 +39,12 @@ npm run build && npm run pack:check   # what CI runs before a release
 ```
 
 Packages live in `packages/<name>` as npm workspaces. Shared tooling (TypeScript,
-ESLint, Prettier, Jest) is installed at the root.
+ESLint, Prettier, Jest) is installed at the root; this repo lints with
+`@janikgeist/nexus-config` from source.
+
+A **new package** has no read access for any repo: grant it once per consuming
+repo in the package settings on GitHub (*Manage Actions access*), or their CI's
+`npm ci` fails with `403 read_package`.
 
 ## Releasing
 
