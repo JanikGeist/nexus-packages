@@ -1,18 +1,8 @@
 {
+  "extends": "./packages/config/src/tsconfig.base.json",
   "compilerOptions": {
-    "module": "commonjs",
-    "declaration": true,
+    // Libraries ship their doc comments in the .d.ts files and build cleanly each time.
     "removeComments": false,
-    "emitDecoratorMetadata": true,
-    "experimentalDecorators": true,
-    "allowSyntheticDefaultImports": true,
-    "target": "ES2021",
-    "sourceMap": true,
-    "skipLibCheck": true,
-    "strict": true,
-    "noImplicitAny": true,
-    "noUncheckedIndexedAccess": true,
-    "strictNullChecks": true,
-    "forceConsistentCasingInFileNames": true
+    "incremental": false
   }
 }
