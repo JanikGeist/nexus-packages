@@ -26,7 +26,7 @@
   "scripts": {
     "build": "rm -rf dist && cp -r src dist",
     "typecheck": "node --check src/eslint.mjs",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.mjs",
     "prepack": "npm run build"
   },
   "dependencies": {
