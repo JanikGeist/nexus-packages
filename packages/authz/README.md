@@ -53,6 +53,10 @@ remove() {}
 @Post("internal/notifications")
 @UseGuards(DelegationGuard)               // 401 on a bad token, 403 on a caller not allowed
 notify(@Req() req: DelegatedRequest) {}   // req.delegation.caller is the verified caller
+
+@Post("internal/rooms")
+@UseGuards(DelegationGuard)
+open(@DelegatedUserId() userId: string) {} // the token's `sub`; 401 when it names no user
 ```
 
 `Identity` is `{ userId, email, username, roles }`, with roles like `ROLE_ADMIN`
@@ -65,7 +69,12 @@ constructor(private readonly tokens: DelegationTokenService) {}
 
 await fetch(`${NOTIFICATIONS_URL}/internal/notifications`, {
   method: "POST",
-  headers: { "content-type": "application/json", ...this.tokens.authHeader() },
+  // The token is only valid at the named service. Pass `userId` when the call is
+  // made on behalf of a user; the receiver reads it from `sub`, not the body.
+  headers: {
+    "content-type": "application/json",
+    ...this.tokens.authHeader("nexus-notifications"),
+  },
   body: JSON.stringify(payload),
 });
 ```
@@ -75,7 +84,9 @@ await fetch(`${NOTIFICATIONS_URL}/internal/notifications`, {
 | | |
 |---|---|
 | Algorithm | HS256 only (`alg: none` and others are rejected) |
-| Claims | `caller` (service name), `iss`, `iat`, `exp` |
+| Claims | `caller` (service name), `iss`, `aud` (receiving service's name), `iat`, `exp`; `sub` (user id) on calls made on behalf of a user |
+| Required | `iss`, `aud` = the receiver's `serviceName`, `iat` and `exp` at most 60 s apart, `caller` in `ALLOWED_CALLERS` |
+| Ignored | Every other claim, including `roles`: a delegation token never grants a role |
 | Lifetime | 60 s |
 | Clock tolerance | 30 s when verifying, matching nexus-user's `DelegationJwtAuthenticator` |
 
