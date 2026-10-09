@@ -54,7 +54,9 @@ describe("AuthzModule.forRoot", () => {
     );
     expect(app.get(AdminGuard)).toBeInstanceOf(AdminGuard);
     expect(app.get(DelegationGuard)).toBeInstanceOf(DelegationGuard);
-    expect(app.get(DelegationTokenService).sign()).toEqual(expect.any(String));
+    expect(app.get(DelegationTokenService).sign("nexus-user")).toEqual(
+      expect.any(String),
+    );
     await app.close();
   });
 
