@@ -1,4 +1,10 @@
-import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import type { INestApplication } from "@nestjs/common";
+import {
+  ApiProperty,
+  ApiPropertyOptional,
+  type OpenAPIObject,
+  SwaggerModule,
+} from "@nestjs/swagger";
 
 /** OpenAPI schema of an error response. Reference it from `@ApiNotFoundResponse({ type: ProblemDetailsDto })` etc. */
 export class ProblemDetailsDto {
@@ -37,4 +43,20 @@ export class FieldErrorDto {
 export class ValidationProblemDto extends ProblemDetailsDto {
   @ApiProperty({ type: [FieldErrorDto] })
   errors!: FieldErrorDto[];
+}
+
+/**
+ * Serves the OpenAPI document at `/openapi.json` (nexus-mcp builds its tools
+ * from it and the mcp-gate checks calls against it) and the Swagger UI at
+ * `/docs`, but the UI only outside production: it is an extra public surface
+ * with nothing in it the JSON doesn't have.
+ */
+export function setupOpenApi(
+  app: INestApplication,
+  document: OpenAPIObject,
+): void {
+  SwaggerModule.setup("docs", app, document, {
+    jsonDocumentUrl: "openapi.json",
+    ui: process.env["NODE_ENV"] !== "production",
+  });
 }

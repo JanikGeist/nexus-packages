@@ -18,3 +18,4 @@ export {
   flattenValidationErrors,
   problemValidationExceptionFactory,
 } from "./validation";
+export { applyRuntimeDefaults } from "./runtime";

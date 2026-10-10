@@ -1,6 +1,6 @@
 {
   "name": "@janikgeist/nexus-http",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "RFC 9457 Problem Details error responses (exception filter, validation errors, Swagger schema) for the NexusOfConstructs NestJS services",
   "license": "UNLICENSED",
   "main": "dist/index.js",
