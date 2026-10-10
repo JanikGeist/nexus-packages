@@ -5,37 +5,40 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import type { IdentifiedRequest } from "./identity";
-import { parseRolesHeader } from "./identity";
+import { AccessTokenVerifier } from "./oidc";
+
+/** Set by Traefik from oauth2-proxy's auth response, on both the cookie and the bearer path. */
+export const ACCESS_TOKEN_HEADER = "x-auth-request-access-token";
 
 /**
- * Reads the X-Auth-Request-* headers injected by Traefik forwardAuth (oauth2-proxy)
- * and attaches the parsed identity to the request as `req.identity`.
+ * Authenticates a user-facing request by the Keycloak access token oauth2-proxy
+ * passes along (X-Auth-Request-Access-Token), verified against the realm's keys,
+ * and attaches the identity from its claims as `req.identity`.
  *
- * The headers are trusted as-is: this is only safe behind a proxy that strips
- * client-supplied X-Auth-Request-* headers on every route.
+ * The X-Auth-Request-* identity headers are no longer trusted on their own: a
+ * container on the network could send any of them. They are only compared, and a
+ * request whose X-Auth-Request-User names someone else than the token is refused.
  */
 @Injectable()
 export class ForwardedIdentityGuard implements CanActivate {
-  canActivate(ctx: ExecutionContext): boolean {
+  constructor(private readonly verifier: AccessTokenVerifier) {}
+
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const req = ctx.switchToHttp().getRequest<IdentifiedRequest>();
 
-    const userId = req.headers["x-auth-request-user"];
-    if (!userId || typeof userId !== "string") {
-      throw new UnauthorizedException("Missing identity headers");
+    const token = req.headers[ACCESS_TOKEN_HEADER];
+    if (!token || typeof token !== "string") {
+      throw new UnauthorizedException("Missing access token");
     }
 
-    req.identity = {
-      userId,
-      email: stringHeader(req, "x-auth-request-email"),
-      username: stringHeader(req, "x-auth-request-preferred-username"),
-      roles: parseRolesHeader(stringHeader(req, "x-auth-request-groups")),
-    };
+    const identity = await this.verifier.verify(token);
 
+    const claimedUser = req.headers["x-auth-request-user"];
+    if (claimedUser !== undefined && claimedUser !== identity.userId) {
+      throw new UnauthorizedException("Identity headers don't match the token");
+    }
+
+    req.identity = identity;
     return true;
   }
-}
-
-function stringHeader(req: IdentifiedRequest, name: string): string {
-  const value = req.headers[name];
-  return typeof value === "string" ? value : "";
 }

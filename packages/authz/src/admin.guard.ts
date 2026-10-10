@@ -13,8 +13,8 @@ import { ForwardedIdentityGuard } from "./forwarded-identity.guard";
 export class AdminGuard implements CanActivate {
   constructor(private readonly identityGuard: ForwardedIdentityGuard) {}
 
-  canActivate(ctx: ExecutionContext): boolean {
-    this.identityGuard.canActivate(ctx);
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    await this.identityGuard.canActivate(ctx);
 
     const req = ctx.switchToHttp().getRequest<IdentifiedRequest>();
     if (!isAdmin(req.identity)) {

@@ -46,6 +46,9 @@ describe("AuthzModule.forRoot", () => {
       INTERNAL_JWT_SECRET: SECRET,
       INTERNAL_JWT_ISSUER: ISSUER,
       ALLOWED_CALLERS: "nexus-plants",
+      OIDC_ISSUER: "http://auth.test/realms/nexus",
+      OIDC_JWKS_URL:
+        "http://keycloak.test/realms/nexus/protocol/openid-connect/certs",
     };
     const app = await boot();
 
@@ -67,5 +70,16 @@ describe("AuthzModule.forRoot", () => {
       INTERNAL_JWT_ISSUER: "",
     };
     await expect(boot()).rejects.toThrow(AuthzConfigError);
+  });
+
+  it("fails at boot without the OIDC settings", async () => {
+    process.env = {
+      ...originalEnv,
+      INTERNAL_JWT_SECRET: SECRET,
+      INTERNAL_JWT_ISSUER: ISSUER,
+      OIDC_ISSUER: "",
+      OIDC_JWKS_URL: "",
+    };
+    await expect(boot()).rejects.toThrow(/OIDC_ISSUER is not set/);
   });
 });

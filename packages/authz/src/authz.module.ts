@@ -5,8 +5,10 @@ import { AdminGuard } from "./admin.guard";
 import { DelegationGuard } from "./delegation.guard";
 import { DelegationTokenService } from "./delegation-token.service";
 import { ForwardedIdentityGuard } from "./forwarded-identity.guard";
+import { AccessTokenVerifier, OIDC_CONFIG, resolveOidcConfig } from "./oidc";
 
 const EXPORTED = [
+  AccessTokenVerifier,
   ForwardedIdentityGuard,
   AdminGuard,
   DelegationGuard,
@@ -30,9 +32,11 @@ export class AuthzModule {
           provide: AUTHZ_OPTIONS,
           useFactory: () => resolveAuthzOptions(options),
         },
+        // Tests replace it with createTestOidc().config (./testing).
+        { provide: OIDC_CONFIG, useFactory: () => resolveOidcConfig() },
         ...EXPORTED,
       ],
-      exports: [AUTHZ_OPTIONS, ...EXPORTED],
+      exports: [AUTHZ_OPTIONS, OIDC_CONFIG, ...EXPORTED],
     };
   }
 }
