@@ -82,7 +82,12 @@ jobs:
           umask 077
           # The script is written for the remote shell, so its $variables stay literal here.
           # shellcheck disable=SC2016
+          # Everything runs inside a function that bash parses completely before calling
+          # it with stdin from /dev/null: the script itself arrives on stdin, and a
+          # command that reads stdin (docker compose exec -T does) would otherwise eat
+          # the rest of it and let the deploy end green half-way through.
           {
+            echo 'deploy() {'
             echo 'set -euo pipefail'
             printf 'REF=%q\n' "${REF}"
             printf 'cd %q\n' "${DEPLOY_PATH}"
@@ -101,6 +106,8 @@ jobs:
               echo 'done'
               echo 'echo "Health check FAILED"; exit 1'
             fi
+            echo '}'
+            echo 'deploy </dev/null'
           } > deploy.sh
 
       - name: Deploy

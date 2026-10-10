@@ -71,7 +71,7 @@ jobs:
           fi
 
   lint-workflows:
-    name: Workflow lint
+    name: Workflow lint & deploy script
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -84,6 +84,14 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo \
             rhysd/actionlint@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      # The deploy job only runs on a release; this runs its remote script now.
+      - name: Deploy script
+        run: node scripts/test-deploy-script.mjs
 
   secret-scan:
     uses: ./.github/workflows/secret-scan.yml
