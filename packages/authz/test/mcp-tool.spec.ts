@@ -15,7 +15,13 @@ import {
   DocumentBuilder,
   SwaggerModule,
 } from "@nestjs/swagger";
-import { AdminGuard, ForwardedIdentityGuard } from "../src";
+import {
+  AccessTokenVerifier,
+  AdminGuard,
+  ForwardedIdentityGuard,
+  OIDC_CONFIG,
+} from "../src";
+import { createTestOidc } from "../src/testing";
 import {
   McpTool,
   checkMcpToolGuards,
@@ -132,7 +138,11 @@ async function documentFor(
 ) {
   const moduleRef = await Test.createTestingModule({
     controllers,
-    providers: [ForwardedIdentityGuard],
+    providers: [
+      ForwardedIdentityGuard,
+      AccessTokenVerifier,
+      { provide: OIDC_CONFIG, useValue: (await createTestOidc()).config },
+    ],
   }).compile();
   const app = moduleRef.createNestApplication();
   await app.init();
