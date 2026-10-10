@@ -16,16 +16,18 @@ Error responses for the NexusOfConstructs NestJS services: every error is an
 
 ## Setup
 
-Register the filter and the validation factory once, in `configureApp()`:
+Register the runtime defaults, the filter and the validation factory once, in `configureApp()`:
 
 ```ts
 import { ValidationPipe } from "@nestjs/common";
 import {
+  applyRuntimeDefaults,
   ProblemDetailsFilter,
   problemValidationExceptionFactory,
 } from "@janikgeist/nexus-http";
 
 export function configureApp(app: NestExpressApplication): void {
+  applyRuntimeDefaults(app);
   app.useGlobalFilters(new ProblemDetailsFilter());
   app.useGlobalPipes(
     new ValidationPipe({
@@ -37,6 +39,10 @@ export function configureApp(app: NestExpressApplication): void {
   );
 }
 ```
+
+`applyRuntimeDefaults(app)` (0.2.0) enables Nest's shutdown hooks, so SIGTERM from
+`docker stop` closes the server, SSE streams, AMQP channels and Prisma before Docker's
+10 s SIGKILL, and drops the `X-Powered-By: Express` header.
 
 ## What the filter does
 
@@ -76,3 +82,13 @@ throw new ProblemException({
 `@janikgeist/nexus-http/swagger` exports `ProblemDetailsDto` and
 `ValidationProblemDto` for `@ApiNotFoundResponse({ type: ProblemDetailsDto })` etc.
 It needs `@nestjs/swagger`; the main entry point doesn't.
+
+`setupOpenApi(app, document)` (0.2.0) serves the document at `/openapi.json`, which
+nexus-mcp and the mcp-gate read, and the Swagger UI at `/docs` only when
+`NODE_ENV` isn't `production`:
+
+```ts
+import { setupOpenApi } from "@janikgeist/nexus-http/swagger";
+
+setupOpenApi(app, SwaggerModule.createDocument(app, swaggerConfig));
+```
