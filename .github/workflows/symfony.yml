@@ -1,0 +1,63 @@
+# Checks for the Symfony service (nexus-user): PHPUnit and a dependency audit.
+name: Symfony service
+
+on:
+  workflow_call:
+    inputs:
+      php-version:
+        type: string
+        default: "8.3"
+      audit-blocking:
+        description: Fail the run on a high or critical advisory (report-only for now)
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  check:
+    name: PHPUnit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ inputs.php-version }}
+          extensions: mbstring, xml, ctype, iconv, intl, openssl, sockets
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --prefer-dist --no-progress --no-scripts
+
+      - name: Run tests
+        run: touch .env && php vendor/bin/phpunit
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: ${{ inputs.php-version }}
+          coverage: none
+
+      - name: composer audit (production dependencies, high and critical)
+        env:
+          BLOCKING: ${{ inputs.audit-blocking }}
+        run: |
+          if ! composer audit --locked --no-dev --abandoned=report \
+            --ignore-severity=low --ignore-severity=medium; then
+            echo "::warning::composer audit found high or critical advisories in production dependencies"
+            [[ "${BLOCKING}" != "true" ]] || exit 1
+          fi

@@ -1,0 +1,125 @@
+# Deploys a tagged release to the VPS over SSH.
+#
+# The host key is pinned (VPS_HOST_KEY), the tag only ever reaches the remote
+# shell as a validated variable, never interpolated into the script, and deploys
+# of one repo are serialised without queueing pull request runs behind them.
+#
+# The remote script runs in VPS_DEPLOY_PATH after the tag is checked out, with
+# $REF set to the tag; `commands` comes from the calling repo's own workflow file.
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      commands:
+        description: Remote shell commands that build and start the release ($REF is the tag)
+        type: string
+        required: true
+      health-command:
+        description: Optional command that succeeds once the service is healthy (retried for 60 s)
+        type: string
+        default: ""
+      registry-login:
+        description: Log the VPS into ghcr.io with this run's token for the duration of the deploy
+        type: boolean
+        default: false
+    secrets:
+      VPS_HOST:
+        required: true
+      VPS_USER:
+        required: true
+      VPS_SSH_KEY:
+        required: true
+      VPS_DEPLOY_PATH:
+        required: true
+      VPS_HOST_KEY:
+        description: The VPS's SSH host public key, e.g. "ssh-ed25519 AAAA..."
+        required: true
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: Deploy to VPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      packages: read
+    concurrency:
+      group: deploy-${{ github.repository }}
+      cancel-in-progress: false
+    steps:
+      - name: Check the tag
+        env:
+          REF: ${{ github.ref_name }}
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" != "tag" || ! "${REF}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Deploys run only for tags like v1.2.3, not '${REF}'"
+            exit 1
+          fi
+
+      - name: Set up SSH with the pinned host key
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_HOST_KEY: ${{ secrets.VPS_HOST_KEY }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s %s\n' "${VPS_HOST}" "${VPS_HOST_KEY}" > ~/.ssh/known_hosts
+          printf '%s\n' "${VPS_SSH_KEY}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/known_hosts ~/.ssh/deploy_key
+
+      - name: Write the remote script
+        env:
+          REF: ${{ github.ref_name }}
+          DEPLOY_PATH: ${{ secrets.VPS_DEPLOY_PATH }}
+          COMMANDS: ${{ inputs.commands }}
+          HEALTH_COMMAND: ${{ inputs.health-command }}
+          REGISTRY_LOGIN: ${{ inputs.registry-login }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          umask 077
+          # The script is written for the remote shell, so its $variables stay literal here.
+          # shellcheck disable=SC2016
+          # Everything runs inside a function that bash parses completely before calling
+          # it with stdin from /dev/null: the script itself arrives on stdin, and a
+          # command that reads stdin (docker compose exec -T does) would otherwise eat
+          # the rest of it and let the deploy end green half-way through.
+          {
+            echo 'deploy() {'
+            echo 'set -euo pipefail'
+            printf 'REF=%q\n' "${REF}"
+            printf 'cd %q\n' "${DEPLOY_PATH}"
+            echo 'git fetch --tags origin'
+            echo 'git checkout "refs/tags/${REF}"'
+            if [[ "${REGISTRY_LOGIN}" == "true" ]]; then
+              echo "trap 'docker logout ghcr.io >/dev/null' EXIT"
+              printf 'printf %%s %q | docker login ghcr.io -u %q --password-stdin\n' "${REGISTRY_TOKEN}" "${REGISTRY_USER}"
+            fi
+            printf '%s\n' "${COMMANDS}"
+            if [[ -n "${HEALTH_COMMAND}" ]]; then
+              echo 'echo "Verifying service health..."'
+              echo 'for i in $(seq 1 12); do'
+              printf '  if %s >/dev/null 2>&1; then echo "Healthy (attempt $i)"; exit 0; fi\n' "${HEALTH_COMMAND}"
+              echo '  echo "Attempt $i/12, retrying in 5s..."; sleep 5'
+              echo 'done'
+              echo 'echo "Health check FAILED"; exit 1'
+            fi
+            echo '}'
+            echo 'deploy </dev/null'
+          } > deploy.sh
+
+      - name: Deploy
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="${HOME}/.ssh/known_hosts" \
+            -o BatchMode=yes -o ServerAliveInterval=30 \
+            "${VPS_USER}@${VPS_HOST}" 'bash -s' < deploy.sh
+
+      - name: Remove the key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key deploy.sh
