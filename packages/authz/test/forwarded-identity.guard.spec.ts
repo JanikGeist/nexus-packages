@@ -46,7 +46,45 @@ describe("ForwardedIdentityGuard", () => {
     await rejects({ [ACCESS_TOKEN_HEADER]: forged });
   });
 
+  it("rejects a token whose kid isn't in the realm's key set", async () => {
+    const { privateKey } = await generateKeyPair("RS256");
+    const forged = await new SignJWT({ typ: "Bearer" })
+      .setProtectedHeader({ alg: "RS256", kid: "unknown" })
+      .setSubject("user-abc")
+      .setIssuer(oidc.config.issuer)
+      .setAudience("nexus-api")
+      .setExpirationTime("5m")
+      .sign(privateKey);
+    await rejects({ [ACCESS_TOKEN_HEADER]: forged });
+  });
+
+  // Algorithm confusion: a shared-secret or unsigned token must never pass.
+  it("rejects an HS256 token", async () => {
+    const forged = await new SignJWT({ typ: "Bearer" })
+      .setProtectedHeader({ alg: "HS256", kid: "test" })
+      .setSubject("user-abc")
+      .setIssuer(oidc.config.issuer)
+      .setAudience("nexus-api")
+      .setExpirationTime("5m")
+      .sign(new TextEncoder().encode("any-secret-at-least-32-bytes-long!!"));
+    await rejects({ [ACCESS_TOKEN_HEADER]: forged });
+  });
+
+  it("rejects an unsigned token (alg none)", async () => {
+    const b64 = (v: object) =>
+      Buffer.from(JSON.stringify(v)).toString("base64url");
+    const unsigned = `${b64({ alg: "none", kid: "test" })}.${b64({
+      typ: "Bearer",
+      sub: "user-abc",
+      iss: oidc.config.issuer,
+      aud: "nexus-api",
+      exp: Math.floor(Date.now() / 1000) + 300,
+    })}.`;
+    await rejects({ [ACCESS_TOKEN_HEADER]: unsigned });
+  });
+
   it.each([
+    ["a token without sub", { sub: undefined }],
     ["another audience", { aud: "oauth2-proxy" }],
     ["another issuer", { iss: "http://evil.test/realms/nexus" }],
     ["an expired token", { exp: Math.floor(Date.now() / 1000) - 120 }],
