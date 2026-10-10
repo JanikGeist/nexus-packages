@@ -1,0 +1,48 @@
+# Lints repos without an application build (nexus-infra, nexus-workspace):
+# shell scripts with shellcheck, YAML with yamllint, workflows with actionlint.
+# A repo's own .yamllint.yml (e.g. to skip templated files) is picked up.
+name: Infra lint
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: shellcheck
+        run: |
+          mapfile -t files < <(git ls-files '*.sh')
+          if (( ${#files[@]} )); then
+            docker run --rm -v "$PWD:/mnt" -w /mnt \
+              koalaman/shellcheck@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb \
+              --severity=warning "${files[@]}"
+          fi
+
+      - name: yamllint
+        run: |
+          mapfile -t files < <(git ls-files '*.yml' '*.yaml')
+          if (( ${#files[@]} )); then
+            config=()
+            [[ -f .yamllint.yml ]] || config=(-d '{extends: relaxed, rules: {line-length: disable}}')
+            docker run --rm -v "$PWD:/data" -w /data \
+              cytopia/yamllint@sha256:1bf8270a671a2e5f2fea8ac2e80164d627e0c5fa083759862bbde80628f942b2 \
+              --no-warnings "${config[@]}" "${files[@]}"
+          fi
+
+      - name: actionlint
+        run: |
+          if [[ -d .github/workflows ]]; then
+            docker run --rm -v "$PWD:/repo" -w /repo \
+              rhysd/actionlint@sha256:887a259a5a534f3c4f36cb02dca341673c6089431057242cdc931e9f133147e9 \
+              -shellcheck= -pyflakes=
+          fi

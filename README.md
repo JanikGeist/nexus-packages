@@ -10,6 +10,51 @@ privately to GitHub Packages under the `@janikgeist` scope.
 | [`@janikgeist/nexus-http`](packages/http) | RFC 9457 Problem Details errors: exception filter, validation factory, Swagger schema |
 | [`@janikgeist/nexus-config`](packages/config) | Shared ESLint (flat config), Prettier and tsconfig presets |
 
+## Shared CI workflows
+
+Every repo's CI is built from the reusable workflows in [`.github/workflows`](.github/workflows):
+
+| Workflow | Used by | Does |
+|---|---|---|
+| `node-service.yml` | NestJS services | typecheck, lint, format, tests; `npm audit` (high+) |
+| `symfony.yml` | nexus-user | PHPUnit; `composer audit` (high+) |
+| `frontend.yml` | nexus-frontend | lint, build, optional typecheck; `npm audit` (high+) |
+| `infra-lint.yml` | nexus-infra, nexus-workspace | shellcheck, yamllint (a repo's `.yamllint.yml` wins), actionlint |
+| `secret-scan.yml` | every repo | gitleaks over the commits of a pull request |
+| `deploy.yml` | every deployed repo, on a `v*` tag | SSH deploy with a pinned host key; `$REF` is the validated tag |
+
+A service's `ci-cd.yml` calls them by **commit SHA** (Dependabot keeps the pins current):
+
+```yaml
+permissions: {}
+jobs:
+  ci:
+    uses: JanikGeist/nexus-packages/.github/workflows/node-service.yml@<sha> # v0.11.0
+    permissions: { contents: read, packages: read }
+  secret-scan:
+    uses: JanikGeist/nexus-packages/.github/workflows/secret-scan.yml@<sha> # v0.11.0
+    permissions: { contents: read }
+  deploy:
+    needs: ci
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    uses: JanikGeist/nexus-packages/.github/workflows/deploy.yml@<sha> # v0.11.0
+    permissions: { packages: read }
+    with:
+      commands: |
+        docker compose -f docker-compose.yml build --no-cache
+        docker compose -f docker-compose.yml up -d --force-recreate
+      health-command: docker exec nexus-todos wget -qO/dev/null http://localhost:3000/health
+    secrets: inherit
+```
+
+- Deploys need the repo secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_DEPLOY_PATH` and `VPS_HOST_KEY`
+  (the VPS's SSH host public key, `ssh-ed25519 AAAA…`). Deploys of one repo run one at a time; pull request runs
+  are never queued behind them.
+- The dependency audit is report-only (a warning) until the current advisories are cleared; `audit-blocking: true`
+  makes it fail the run.
+- The other private repos may call these workflows because this repo's Actions access is set to
+  "accessible from repositories owned by the user".
+
 ## Using a package in a service
 
 1. Add an `.npmrc` next to the service's `package.json`. It routes only the
