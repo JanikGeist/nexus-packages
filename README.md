@@ -5,7 +5,7 @@ privately to GitHub Packages under the `@janikgeist` scope.
 
 | Package | What it holds |
 |---|---|
-| [`@janikgeist/nexus-authz`](packages/authz) | Forwarded-identity, admin and delegation-JWT guards, `@CurrentIdentity()`, delegation token signing |
+| [`@janikgeist/nexus-authz`](packages/authz) | Forwarded-identity, admin and service-token guards, `@CurrentIdentity()`, Keycloak service tokens (client credentials, token exchange) |
 | [`@janikgeist/nexus-messaging`](packages/messaging) | RabbitMQ publisher, transactional outbox and idempotent consumers |
 | [`@janikgeist/nexus-http`](packages/http) | RFC 9457 Problem Details errors: exception filter, validation factory, Swagger schema |
 | [`@janikgeist/nexus-config`](packages/config) | Shared ESLint (flat config), Prettier and tsconfig presets |

@@ -5,8 +5,9 @@ Request authentication for the NexusOfConstructs NestJS services:
 - **User requests** arrive through Traefik `forwardAuth` → oauth2-proxy, which passes the
   caller's Keycloak access token as `X-Auth-Request-Access-Token` (cookie and bearer path),
   next to `X-Auth-Request-User` (Keycloak sub), `-Email`, `-Preferred-Username` and `-Groups`.
-- **Service-to-service calls** carry an HS256 delegation JWT signed with the shared
-  `INTERNAL_JWT_SECRET`.
+- **Service-to-service calls** carry a Keycloak access token addressed to the one receiving
+  service, with the calling service as `azp` (since 0.9.0; before that an HS256 delegation
+  JWT signed with a shared secret).
 
 > **Trust model** (since 0.8.0). `ForwardedIdentityGuard` verifies the access token against
 > the realm's keys (`iss`, `aud`, `exp`, RS256, `typ=Bearer`) and takes the identity from its
@@ -25,22 +26,23 @@ import { AuthzModule } from "@janikgeist/nexus-authz";
 export class AppModule {}
 ```
 
-The module is global: guards and `DelegationTokenService` are available in every module.
+The module is global: guards and `ServiceTokenClient` are available in every module.
 
-| Option           | Default                             | Notes                                                   |
-| ---------------- | ----------------------------------- | ------------------------------------------------------- |
-| `serviceName`    | required                            | Sent as the `caller` claim in tokens this service signs |
-| `secret`         | `INTERNAL_JWT_SECRET`               | At least 32 bytes, not a `change-me…` placeholder       |
-| `issuer`         | `INTERNAL_JWT_ISSUER`               | Required; must match across all services and nexus-user |
-| `allowedCallers` | `ALLOWED_CALLERS` (comma-separated) | **Empty denies every caller**                           |
+| Option           | Default                                              | Notes                                                                   |
+| ---------------- | ---------------------------------------------------- | ----------------------------------------------------------------------- |
+| `serviceName`    | required                                             | Its Keycloak client ID: `azp` of the tokens it gets, `aud` it accepts   |
+| `callsServices`  | `false`                                              | `true` when it calls other services; then the client secret is required |
+| `clientSecret`   | `OIDC_CLIENT_SECRET`                                 | From nexus-infra `make keycloak-services`; only for `callsServices`     |
+| `tokenUrl`       | `OIDC_TOKEN_URL`, else `OIDC_JWKS_URL` with `/token` | In-network token endpoint; only for `callsServices`                     |
+| `allowedCallers` | `ALLOWED_CALLERS` (comma-separated)                  | `azp` values accepted on internal routes. **Empty denies every caller** |
 
-User-request verification reads the environment only:
+Token verification (user requests and internal routes) reads the environment only:
 
-| Variable        | Example                                                        | Notes                                    |
-| --------------- | -------------------------------------------------------------- | ---------------------------------------- |
-| `OIDC_ISSUER`   | `https://auth.<domain>/realms/nexus` (dev `http://localhost:8180/realms/nexus`) | The `iss` the tokens carry |
-| `OIDC_JWKS_URL` | `http://keycloak:8080/realms/nexus/protocol/openid-connect/certs` | In-network; keys are cached and refreshed |
-| `OIDC_AUDIENCE` | `nexus-api` (default)                                          | The `aud` the tokens must carry          |
+| Variable        | Example                                                                         | Notes                                     |
+| --------------- | ------------------------------------------------------------------------------- | ----------------------------------------- |
+| `OIDC_ISSUER`   | `https://auth.<domain>/realms/nexus` (dev `http://localhost:8180/realms/nexus`) | The `iss` the tokens carry                |
+| `OIDC_JWKS_URL` | `http://keycloak:8080/realms/nexus/protocol/openid-connect/certs`               | In-network; keys are cached and refreshed |
+| `OIDC_AUDIENCE` | `nexus-api` (default)                                                           | The `aud` the tokens must carry           |
 
 The configuration is validated when the app boots. An invalid one throws
 `AuthzConfigError`, which lists every problem, instead of failing on the first request.
@@ -49,8 +51,8 @@ The configuration is validated when the app boots. An invalid one throws
 
 ```ts
 import {
-  AdminGuard, CurrentIdentity, DelegatedRequest, DelegationGuard,
-  ForwardedIdentityGuard, Identity,
+  AdminGuard, CurrentIdentity, DelegatedIdentityGuard, DelegatedRequest, DelegatedUserId,
+  ForwardedIdentityGuard, Identity, ServiceTokenGuard,
 } from "@janikgeist/nexus-authz";
 
 @Get("me")
@@ -62,12 +64,16 @@ me(@CurrentIdentity() identity: Identity) {}
 remove() {}
 
 @Post("internal/notifications")
-@UseGuards(DelegationGuard)               // 401 on a bad token, 403 on a caller not allowed
-notify(@Req() req: DelegatedRequest) {}   // req.delegation.caller is the verified caller
+@UseGuards(ServiceTokenGuard)             // 401 on a bad token, 403 on a caller not allowed
+notify(@Req() req: DelegatedRequest) {}   // req.delegation.caller is the verified caller (azp)
 
-@Post("internal/rooms")
-@UseGuards(DelegationGuard)
-open(@DelegatedUserId() userId: string) {} // the token's `sub`; 401 when it names no user
+@Get("shares/granted")
+@UseGuards(DelegatedIdentityGuard)        // the browser's token, or one an allowed service
+granted(@CurrentIdentity() identity: Identity) {} // exchanged for the user (no roles then)
+
+@Get("internal/shares/granted")
+@UseGuards(ServiceTokenGuard)
+granted(@DelegatedUserId() userId: string) {} // the user of an exchanged token; 401 otherwise
 ```
 
 `Identity` is `{ userId, email, username, roles }`, with the token's `ROLE_*` realm roles.
@@ -90,33 +96,42 @@ await request(app.getHttpServer()).get("/todos").set(headers).expect(200);
 ## Calling another service
 
 ```ts
-constructor(private readonly tokens: DelegationTokenService) {}
+constructor(private readonly tokens: ServiceTokenClient) {}
 
+// The service's own authority (OAuth client credentials), cached per target.
+// Also for telling another service a fact about this service's own resource:
+// the user id then goes in the body, e.g. { resourceId, ownerUserId }.
 await fetch(`${NOTIFICATIONS_URL}/internal/notifications`, {
   method: "POST",
-  // The token is only valid at the named service. Pass `userId` when the call is
-  // made on behalf of a user; the receiver reads it from `sub`, not the body.
   headers: {
     "content-type": "application/json",
-    ...this.tokens.authHeader("nexus-notifications"),
+    ...(await this.tokens.authHeader("nexus-notifications")),
   },
   body: JSON.stringify(payload),
 });
+
+// The signed-in user's authority (delegation): the user's access token from
+// X-Auth-Request-Access-Token, exchanged (RFC 8693) for one addressed to the target.
+headers: await this.tokens.authHeaderFor("nexus-sharing", userAccessToken),
 ```
 
-## Token contract
+Keycloak only issues a token for a target the caller is allowed to call, and only
+exchanges a user's token for services listed as exchangers. Both lists live in nexus-infra
+`keycloak/scripts/services-realm.sh` (`make keycloak-services`).
 
-|                 |                                                                                                                                   |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Algorithm       | HS256 only (`alg: none` and others are rejected)                                                                                  |
-| Claims          | `caller` (service name), `iss`, `aud` (receiving service's name), `iat`, `exp`; `sub` (user id) on calls made on behalf of a user |
-| Required        | `iss`, `aud` = the receiver's `serviceName`, `iat` and `exp` at most 60 s apart, `caller` in `ALLOWED_CALLERS`                    |
-| Ignored         | Every other claim, including `roles`: a delegation token never grants a role                                                      |
-| Lifetime        | 60 s                                                                                                                              |
-| Clock tolerance | 30 s when verifying, matching nexus-user's `DelegationJwtAuthenticator`                                                           |
+## Token contract (internal routes)
 
-The format is pinned by `test/contract.spec.ts`; changing it needs a coordinated
-release of every service and nexus-user.
+|                 |                                                                                                          |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| Algorithm       | RS256, signed by the realm (`OIDC_JWKS_URL`)                                                             |
+| Required        | `iss` = `OIDC_ISSUER`, exactly one `aud` = the receiver's `serviceName`, `exp`, `sub`, `typ=Bearer`      |
+| Caller          | `azp`, which must be in `ALLOWED_CALLERS`                                                                |
+| User            | The caller's own token has `client_id` = `azp` and names no user; an exchanged token's `sub` is the user |
+| Ignored         | Every other claim, including roles: a service token never grants a role                                  |
+| Lifetime        | Keycloak's access-token lifespan (5 min); renewed a minute before it expires                             |
+| Clock tolerance | 30 s                                                                                                     |
+
+`createTestOidc().serviceToken(caller, audience, { userId? })` issues both kinds in tests.
 
 ## MCP tools (`@janikgeist/nexus-authz/mcp`)
 
@@ -135,7 +150,7 @@ get(@CurrentIdentity() identity: Identity, @Param("id") id: string) { … }
 
 - `name` becomes `<service>.<name>` in nexus-mcp; `description` is what the model sees.
 - GET tools run with `nexus:read`. Any other method needs its own `scope` (`<service>:<action>`); `sensitive: true` asks the user before each call.
-- Only routes on the caller's own data: never `/admin`, `/internal`, `AdminGuard` or `DelegationGuard`. Every path parameter needs a `format`, `pattern` or `enum`.
+- Only routes on the caller's own data: never `/admin`, `/internal`, `AdminGuard` or `ServiceTokenGuard`. Every path parameter needs a `format`, `pattern` or `enum`.
 
 Enforce it in the service's tests, so CI fails on a mistake:
 

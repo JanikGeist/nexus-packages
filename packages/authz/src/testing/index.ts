@@ -8,6 +8,7 @@ import {
 import { ACCESS_TOKEN_HEADER } from "../forwarded-identity.guard";
 import type { Identity } from "../identity";
 import type { OidcConfig } from "../oidc";
+import type { ServiceTokenClient } from "../service-token.client";
 
 export interface TestOidc {
   /** Replaces the real one: `.overrideProvider(OIDC_CONFIG).useValue(oidc.config)`. */
@@ -16,6 +17,16 @@ export interface TestOidc {
   token(identity: TestIdentity, claims?: JWTPayload): Promise<string>;
   /** The headers Traefik sets after oauth2-proxy: the token plus X-Auth-Request-*. */
   headers(identity: TestIdentity): Promise<Record<string, string>>;
+  /**
+   * A service-to-service token as Keycloak issues it: `caller`'s own (client
+   * credentials, `client_id` = `azp`) or, with `userId`, one it got by
+   * exchanging that user's token (`sub` = the user, no `client_id`).
+   */
+  serviceToken(
+    caller: string,
+    audience: string,
+    options?: { userId?: string; claims?: JWTPayload },
+  ): Promise<string>;
 }
 
 export type TestIdentity = Pick<Identity, "userId"> & Partial<Identity>;
@@ -55,9 +66,30 @@ export async function createTestOidc(
       .sign(privateKey);
   };
 
+  const sign = (payload: JWTPayload) =>
+    new SignJWT(payload)
+      .setProtectedHeader({ alg: "RS256", kid: "test" })
+      .sign(privateKey);
+
   return {
     config,
     token,
+    serviceToken(caller, aud, { userId, claims = {} } = {}) {
+      const now = Math.floor(Date.now() / 1000);
+      return sign({
+        typ: "Bearer",
+        iss: issuer,
+        aud,
+        azp: caller,
+        iat: now,
+        exp: now + 300,
+        scope: `aud-${aud}`,
+        ...(userId
+          ? { sub: userId }
+          : { sub: `service-account:${caller}`, client_id: caller }),
+        ...claims,
+      });
+    },
     async headers(identity) {
       return {
         [ACCESS_TOKEN_HEADER]: await token(identity),
@@ -69,4 +101,43 @@ export async function createTestOidc(
       };
     },
   };
+}
+
+/**
+ * A stand-in for `ServiceTokenClient` in unit tests that call another service:
+ * no Keycloak, just recognizable tokens. `audienceOf()` reads the target back
+ * from a request's headers, `userTokenOf()` the user token an exchange was for.
+ */
+export function fakeServiceTokens(): ServiceTokenClient & {
+  audienceOf(headers: HeadersInit | undefined): string | undefined;
+  userTokenOf(headers: HeadersInit | undefined): string | undefined;
+} {
+  const fake = {
+    async authHeader(audience: string) {
+      return { authorization: `Bearer service-token:${audience}` };
+    },
+    async authHeaderFor(audience: string, userAccessToken: string) {
+      return {
+        authorization: `Bearer exchanged-token:${audience}:${userAccessToken}`,
+      };
+    },
+    audienceOf: (headers: HeadersInit | undefined) => parse(headers)?.audience,
+    userTokenOf: (headers: HeadersInit | undefined) =>
+      parse(headers)?.userToken,
+  };
+  return fake as unknown as ReturnType<typeof fakeServiceTokens>;
+}
+
+function parse(
+  headers: HeadersInit | undefined,
+): { audience: string; userToken?: string } | undefined {
+  const auth = new Headers(headers).get("authorization") ?? "";
+  const match =
+    /^Bearer (?:service-token:([^:]+)|exchanged-token:([^:]+):(.+))$/.exec(
+      auth,
+    );
+  if (!match) return undefined;
+  return match[1]
+    ? { audience: match[1] }
+    : { audience: match[2]!, userToken: match[3]! };
 }

@@ -1,16 +1,16 @@
 import type { ExecutionContext } from "@nestjs/common";
 import type { ResolvedAuthzOptions } from "../src";
 
-export const SECRET = "test-secret-at-least-32-bytes-long!!";
-export const ISSUER = "http://auth.test";
+export const TOKEN_URL =
+  "http://keycloak.test/realms/nexus/protocol/openid-connect/token";
 
 export function makeOptions(
   overrides: Partial<ResolvedAuthzOptions> = {},
 ): ResolvedAuthzOptions {
   return {
     serviceName: "nexus-test",
-    secret: SECRET,
-    issuer: ISSUER,
+    clientSecret: "test-client-secret",
+    tokenUrl: TOKEN_URL,
     allowedCallers: [],
     ...overrides,
   };

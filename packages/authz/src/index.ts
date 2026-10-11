@@ -2,17 +2,19 @@ export { AuthzModule } from "./authz.module";
 export {
   AUTHZ_OPTIONS,
   AuthzConfigError,
-  DELEGATION_ALGORITHM,
-  DELEGATION_CLOCK_TOLERANCE_SECONDS,
-  DELEGATION_TTL_SECONDS,
   resolveAuthzOptions,
 } from "./authz-options";
 export type { AuthzModuleOptions, ResolvedAuthzOptions } from "./authz-options";
 export { AdminGuard } from "./admin.guard";
-export { DelegationGuard } from "./delegation.guard";
-export type { DelegatedRequest } from "./delegation.guard";
-export { DelegationTokenService } from "./delegation-token.service";
-export type { DelegationSignOptions } from "./delegation-token.service";
+export { DelegatedIdentityGuard } from "./delegated-identity.guard";
+export { ServiceTokenGuard } from "./service-token.guard";
+export type { DelegatedRequest } from "./service-token.guard";
+export {
+  audienceScope,
+  SERVICE_TOKEN_RENEW_SECONDS,
+  ServiceTokenClient,
+  ServiceTokenError,
+} from "./service-token.client";
 export {
   ACCESS_TOKEN_HEADER,
   ForwardedIdentityGuard,
