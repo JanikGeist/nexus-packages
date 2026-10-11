@@ -18,7 +18,7 @@ const METHODS = [
   "trace",
 ] as const;
 /** Guards that mark a route as not meant for an end user's own data. */
-const FORBIDDEN_GUARDS = new Set(["AdminGuard", "DelegationGuard"]);
+const FORBIDDEN_GUARDS = new Set(["AdminGuard", "ServiceTokenGuard"]);
 
 /** Minimal OpenAPI 3 shape the check needs (keeps @nestjs/swagger types out of the signature). */
 interface OpenApiParameter {
@@ -159,7 +159,7 @@ export function checkMcpToolsInDocument(
 
 /**
  * Checks the controllers' guards: an `@McpTool` handler must not sit behind
- * `AdminGuard` or `DelegationGuard` (class or method level). Returns the problems.
+ * `AdminGuard` or `ServiceTokenGuard` (class or method level). Returns the problems.
  */
 export function checkMcpToolGuards(controllers: Type[]): string[] {
   const problems: string[] = [];

@@ -4,11 +4,10 @@ import {
   AdminGuard,
   AuthzConfigError,
   AuthzModule,
-  DelegationGuard,
-  DelegationTokenService,
   ForwardedIdentityGuard,
+  ServiceTokenClient,
+  ServiceTokenGuard,
 } from "../src";
-import { ISSUER, SECRET } from "./helpers";
 
 @Controller()
 class ProbeController {
@@ -21,7 +20,7 @@ class ProbeController {
   admin() {}
 
   @Get("internal")
-  @UseGuards(DelegationGuard)
+  @UseGuards(ServiceTokenGuard)
   internal() {}
 }
 
@@ -34,17 +33,21 @@ describe("AuthzModule.forRoot", () => {
 
   async function boot(): Promise<INestApplication> {
     const moduleRef = await Test.createTestingModule({
-      imports: [AuthzModule.forRoot({ serviceName: "nexus-todos" })],
+      imports: [
+        AuthzModule.forRoot({
+          serviceName: "nexus-todos",
+          callsServices: true,
+        }),
+      ],
       controllers: [ProbeController],
     }).compile();
     return moduleRef.createNestApplication({ logger: false }).init();
   }
 
-  it("provides the guards and token service from the environment", async () => {
+  it("provides the guards and token client from the environment", async () => {
     process.env = {
       ...originalEnv,
-      INTERNAL_JWT_SECRET: SECRET,
-      INTERNAL_JWT_ISSUER: ISSUER,
+      OIDC_CLIENT_SECRET: "keycloak-generated-secret",
       ALLOWED_CALLERS: "nexus-plants",
       OIDC_ISSUER: "http://auth.test/realms/nexus",
       OIDC_JWKS_URL:
@@ -56,18 +59,18 @@ describe("AuthzModule.forRoot", () => {
       ForwardedIdentityGuard,
     );
     expect(app.get(AdminGuard)).toBeInstanceOf(AdminGuard);
-    expect(app.get(DelegationGuard)).toBeInstanceOf(DelegationGuard);
-    expect(app.get(DelegationTokenService).sign("nexus-user")).toEqual(
-      expect.any(String),
-    );
+    expect(app.get(ServiceTokenGuard)).toBeInstanceOf(ServiceTokenGuard);
+    expect(app.get(ServiceTokenClient)).toBeInstanceOf(ServiceTokenClient);
     await app.close();
   });
 
   it("fails at boot when the configuration is invalid", async () => {
     process.env = {
       ...originalEnv,
-      INTERNAL_JWT_SECRET: "",
-      INTERNAL_JWT_ISSUER: "",
+      OIDC_CLIENT_SECRET: "",
+      OIDC_ISSUER: "http://auth.test/realms/nexus",
+      OIDC_JWKS_URL:
+        "http://keycloak.test/realms/nexus/protocol/openid-connect/certs",
     };
     await expect(boot()).rejects.toThrow(AuthzConfigError);
   });
@@ -75,8 +78,8 @@ describe("AuthzModule.forRoot", () => {
   it("fails at boot without the OIDC settings", async () => {
     process.env = {
       ...originalEnv,
-      INTERNAL_JWT_SECRET: SECRET,
-      INTERNAL_JWT_ISSUER: ISSUER,
+      OIDC_CLIENT_SECRET: "keycloak-generated-secret",
+      OIDC_TOKEN_URL: "http://keycloak.test/token",
       OIDC_ISSUER: "",
       OIDC_JWKS_URL: "",
     };

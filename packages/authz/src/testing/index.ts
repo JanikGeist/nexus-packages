@@ -16,6 +16,16 @@ export interface TestOidc {
   token(identity: TestIdentity, claims?: JWTPayload): Promise<string>;
   /** The headers Traefik sets after oauth2-proxy: the token plus X-Auth-Request-*. */
   headers(identity: TestIdentity): Promise<Record<string, string>>;
+  /**
+   * A service-to-service token as Keycloak issues it: `caller`'s own (client
+   * credentials, `client_id` = `azp`) or, with `userId`, one it got by
+   * exchanging that user's token (`sub` = the user, no `client_id`).
+   */
+  serviceToken(
+    caller: string,
+    audience: string,
+    options?: { userId?: string; claims?: JWTPayload },
+  ): Promise<string>;
 }
 
 export type TestIdentity = Pick<Identity, "userId"> & Partial<Identity>;
@@ -55,9 +65,30 @@ export async function createTestOidc(
       .sign(privateKey);
   };
 
+  const sign = (payload: JWTPayload) =>
+    new SignJWT(payload)
+      .setProtectedHeader({ alg: "RS256", kid: "test" })
+      .sign(privateKey);
+
   return {
     config,
     token,
+    serviceToken(caller, aud, { userId, claims = {} } = {}) {
+      const now = Math.floor(Date.now() / 1000);
+      return sign({
+        typ: "Bearer",
+        iss: issuer,
+        aud,
+        azp: caller,
+        iat: now,
+        exp: now + 300,
+        scope: `aud-${aud}`,
+        ...(userId
+          ? { sub: userId }
+          : { sub: `service-account:${caller}`, client_id: caller }),
+        ...claims,
+      });
+    },
     async headers(identity) {
       return {
         [ACCESS_TOKEN_HEADER]: await token(identity),

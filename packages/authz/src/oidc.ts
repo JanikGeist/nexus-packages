@@ -13,7 +13,7 @@ export const OIDC_CONFIG = Symbol("OIDC_CONFIG");
 
 /** Keycloak signs access tokens with RS256; nothing else is accepted. */
 export const ACCESS_TOKEN_ALGORITHMS = ["RS256"];
-/** Clock skew tolerated on `exp`/`nbf`, as for delegation tokens. */
+/** Clock skew tolerated on `exp`/`nbf`. */
 export const ACCESS_TOKEN_CLOCK_TOLERANCE_SECONDS = 30;
 
 export interface OidcConfig {

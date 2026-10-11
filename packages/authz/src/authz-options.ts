@@ -1,30 +1,35 @@
 export const AUTHZ_OPTIONS = Symbol("AUTHZ_OPTIONS");
 
-/** HS256 is the only algorithm signed or accepted. */
-export const DELEGATION_ALGORITHM = "HS256";
-/** Lifetime of a signed delegation token. */
-export const DELEGATION_TTL_SECONDS = 60;
-/** Clock skew tolerated when verifying `exp`/`nbf`, matching nexus-user. */
-export const DELEGATION_CLOCK_TOLERANCE_SECONDS = 30;
-
-const MIN_SECRET_BYTES = 32;
 const PLACEHOLDER_SECRET = /^change-?me/i;
 
 export interface AuthzModuleOptions {
-  /** This service's name, sent as the `caller` claim, e.g. `nexus-todos`. */
+  /**
+   * This service's name, e.g. `nexus-todos`. It is its Keycloak client ID: the
+   * `azp` of the tokens it requests and the `aud` it accepts on internal routes.
+   */
   serviceName: string;
-  /** Defaults to `INTERNAL_JWT_SECRET`. */
-  secret?: string;
-  /** Defaults to `INTERNAL_JWT_ISSUER`. */
-  issuer?: string;
+  /**
+   * Whether this service calls other services (`ServiceTokenClient`). Then its
+   * client secret is required at boot rather than on the first call.
+   */
+  callsServices?: boolean;
+  /** Defaults to `OIDC_CLIENT_SECRET`. */
+  clientSecret?: string;
+  /**
+   * The realm's token endpoint, reachable from the container. Defaults to
+   * `OIDC_TOKEN_URL`, else `OIDC_JWKS_URL` with `/certs` replaced by `/token`.
+   */
+  tokenUrl?: string;
   /** Defaults to the comma-separated `ALLOWED_CALLERS`. Empty denies every caller. */
   allowedCallers?: string[];
 }
 
 export interface ResolvedAuthzOptions {
   serviceName: string;
-  secret: string;
-  issuer: string;
+  /** Empty when the service doesn't call others. */
+  clientSecret: string;
+  /** Empty when the service doesn't call others. */
+  tokenUrl: string;
   allowedCallers: string[];
 }
 
@@ -44,8 +49,6 @@ export function resolveAuthzOptions(
   env: NodeJS.ProcessEnv = process.env,
 ): ResolvedAuthzOptions {
   const serviceName = options.serviceName.trim();
-  const secret = options.secret ?? env["INTERNAL_JWT_SECRET"] ?? "";
-  const issuer = (options.issuer ?? env["INTERNAL_JWT_ISSUER"] ?? "").trim();
   const allowedCallers =
     options.allowedCallers ?? parseList(env["ALLOWED_CALLERS"] ?? "");
 
@@ -53,17 +56,30 @@ export function resolveAuthzOptions(
   if (serviceName === "") {
     problems.push("serviceName is empty");
   }
-  if (secret === "") {
-    problems.push("INTERNAL_JWT_SECRET is not set");
-  } else if (PLACEHOLDER_SECRET.test(secret)) {
-    problems.push("INTERNAL_JWT_SECRET is still a placeholder value");
-  } else if (Buffer.byteLength(secret, "utf8") < MIN_SECRET_BYTES) {
-    problems.push(
-      `INTERNAL_JWT_SECRET must be at least ${MIN_SECRET_BYTES} bytes`,
-    );
-  }
-  if (issuer === "") {
-    problems.push("INTERNAL_JWT_ISSUER is not set");
+
+  let clientSecret = "";
+  let tokenUrl = "";
+  if (options.callsServices) {
+    clientSecret = (
+      options.clientSecret ??
+      env["OIDC_CLIENT_SECRET"] ??
+      ""
+    ).trim();
+    tokenUrl = (
+      options.tokenUrl ??
+      env["OIDC_TOKEN_URL"] ??
+      tokenUrlFromJwksUrl(env["OIDC_JWKS_URL"] ?? "")
+    ).trim();
+    if (clientSecret === "") {
+      problems.push("OIDC_CLIENT_SECRET is not set");
+    } else if (PLACEHOLDER_SECRET.test(clientSecret)) {
+      problems.push("OIDC_CLIENT_SECRET is still a placeholder value");
+    }
+    if (tokenUrl === "") {
+      problems.push("OIDC_TOKEN_URL is not set (nor OIDC_JWKS_URL)");
+    } else if (!URL.canParse(tokenUrl)) {
+      problems.push("OIDC_TOKEN_URL is not a URL");
+    }
   }
   if (problems.length > 0) {
     throw new AuthzConfigError(problems);
@@ -71,10 +87,18 @@ export function resolveAuthzOptions(
 
   return {
     serviceName,
-    secret,
-    issuer,
+    clientSecret,
+    tokenUrl,
     allowedCallers: allowedCallers.map((c) => c.trim()).filter(Boolean),
   };
+}
+
+/** Keycloak serves both under `.../protocol/openid-connect/`. */
+function tokenUrlFromJwksUrl(jwksUrl: string): string {
+  const trimmed = jwksUrl.trim();
+  return trimmed.endsWith("/certs")
+    ? `${trimmed.slice(0, -"/certs".length)}/token`
+    : "";
 }
 
 function parseList(value: string): string[] {

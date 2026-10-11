@@ -18,8 +18,10 @@ Notion ticket  →  feature/<ID> | fix/<ID>  →  PR to main (CI runs)  →  tag
   major for breaking changes to exports or behaviour.
 - A published version is immutable. A broken release is fixed by publishing the
   next patch, not by republishing.
-- The delegation token format is pinned by `packages/authz/test/contract.spec.ts`.
-  If that test has to change, nexus-user and every service need a coordinated release.
+- Service-to-service tokens are Keycloak access tokens (since nexus-authz 0.9.0); their
+  shape is set by nexus-infra `keycloak/scripts/services-realm.sh` and checked by
+  `ServiceTokenGuard` here and nexus-user's `ServiceTokenAuthenticator`. A change to
+  either side needs a coordinated release of nexus-infra, nexus-user and every service.
 
 ## Releasing
 1. Merge the PR with the version bumps.
