@@ -2,6 +2,7 @@ import { DynamicModule, Global, Module } from "@nestjs/common";
 import type { AuthzModuleOptions } from "./authz-options";
 import { AUTHZ_OPTIONS, resolveAuthzOptions } from "./authz-options";
 import { AdminGuard } from "./admin.guard";
+import { DelegatedIdentityGuard } from "./delegated-identity.guard";
 import { ForwardedIdentityGuard } from "./forwarded-identity.guard";
 import { AccessTokenVerifier, OIDC_CONFIG, resolveOidcConfig } from "./oidc";
 import { ServiceTokenClient } from "./service-token.client";
@@ -10,6 +11,7 @@ import { ServiceTokenGuard } from "./service-token.guard";
 const EXPORTED = [
   AccessTokenVerifier,
   ForwardedIdentityGuard,
+  DelegatedIdentityGuard,
   AdminGuard,
   ServiceTokenGuard,
   ServiceTokenClient,

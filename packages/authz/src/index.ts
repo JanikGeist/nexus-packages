@@ -6,6 +6,7 @@ export {
 } from "./authz-options";
 export type { AuthzModuleOptions, ResolvedAuthzOptions } from "./authz-options";
 export { AdminGuard } from "./admin.guard";
+export { DelegatedIdentityGuard } from "./delegated-identity.guard";
 export { ServiceTokenGuard } from "./service-token.guard";
 export type { DelegatedRequest } from "./service-token.guard";
 export {

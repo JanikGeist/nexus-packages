@@ -51,7 +51,7 @@ The configuration is validated when the app boots. An invalid one throws
 
 ```ts
 import {
-  AdminGuard, CurrentIdentity, DelegatedRequest, DelegatedUserId,
+  AdminGuard, CurrentIdentity, DelegatedIdentityGuard, DelegatedRequest, DelegatedUserId,
   ForwardedIdentityGuard, Identity, ServiceTokenGuard,
 } from "@janikgeist/nexus-authz";
 
@@ -66,6 +66,10 @@ remove() {}
 @Post("internal/notifications")
 @UseGuards(ServiceTokenGuard)             // 401 on a bad token, 403 on a caller not allowed
 notify(@Req() req: DelegatedRequest) {}   // req.delegation.caller is the verified caller (azp)
+
+@Get("shares/granted")
+@UseGuards(DelegatedIdentityGuard)        // the browser's token, or one an allowed service
+granted(@CurrentIdentity() identity: Identity) {} // exchanged for the user (no roles then)
 
 @Get("internal/shares/granted")
 @UseGuards(ServiceTokenGuard)
