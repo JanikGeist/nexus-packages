@@ -77,6 +77,21 @@ throw new ProblemException({
 });
 ```
 
+## UUID route parameters
+
+```ts
+import { UuidParam } from "@janikgeist/nexus-http";
+
+@Get(":id")
+get(@UuidParam("id") id: string) {}
+```
+
+A parameter that isn't a UUID (8-4-4-4-12 hex, any version) is a 404: no
+resource can have it. Express 5 (NestJS 11) takes no inline route patterns such
+as `:id([0-9a-f]{8}-…)`, which used to give that 404 by not matching. With plain
+`:id` routes the first registered match wins, so register literal paths
+(`/labels`, `/health`) before a root `/:id`.
+
 ## OpenAPI
 
 `@janikgeist/nexus-http/swagger` exports `ProblemDetailsDto` and
