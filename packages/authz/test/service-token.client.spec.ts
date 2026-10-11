@@ -3,6 +3,7 @@ import {
   ServiceTokenClient,
   ServiceTokenError,
 } from "../src";
+import { fakeServiceTokens } from "../src/testing";
 import { makeOptions, TOKEN_URL } from "./helpers";
 
 type Call = { url: string; params: URLSearchParams };
@@ -170,5 +171,20 @@ describe("ServiceTokenClient", () => {
         client.authHeaderFor("nexus-sharing", "user-a"),
       ).rejects.toThrow(/Client is not within the token audience/);
     });
+  });
+});
+
+describe("fakeServiceTokens", () => {
+  it("reads the target and the exchanged user token back", async () => {
+    const tokens = fakeServiceTokens();
+    expect(tokens.audienceOf(await tokens.authHeader("nexus-user"))).toBe(
+      "nexus-user",
+    );
+    const exchanged = await tokens.authHeaderFor("nexus-sharing", "user-jwt");
+    expect(tokens.audienceOf(exchanged)).toBe("nexus-sharing");
+    expect(tokens.userTokenOf(exchanged)).toBe("user-jwt");
+    expect(tokens.audienceOf({ authorization: "Bearer other" })).toBe(
+      undefined,
+    );
   });
 });

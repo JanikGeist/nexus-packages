@@ -8,6 +8,7 @@ import {
 import { ACCESS_TOKEN_HEADER } from "../forwarded-identity.guard";
 import type { Identity } from "../identity";
 import type { OidcConfig } from "../oidc";
+import type { ServiceTokenClient } from "../service-token.client";
 
 export interface TestOidc {
   /** Replaces the real one: `.overrideProvider(OIDC_CONFIG).useValue(oidc.config)`. */
@@ -100,4 +101,43 @@ export async function createTestOidc(
       };
     },
   };
+}
+
+/**
+ * A stand-in for `ServiceTokenClient` in unit tests that call another service:
+ * no Keycloak, just recognizable tokens. `audienceOf()` reads the target back
+ * from a request's headers, `userTokenOf()` the user token an exchange was for.
+ */
+export function fakeServiceTokens(): ServiceTokenClient & {
+  audienceOf(headers: HeadersInit | undefined): string | undefined;
+  userTokenOf(headers: HeadersInit | undefined): string | undefined;
+} {
+  const fake = {
+    async authHeader(audience: string) {
+      return { authorization: `Bearer service-token:${audience}` };
+    },
+    async authHeaderFor(audience: string, userAccessToken: string) {
+      return {
+        authorization: `Bearer exchanged-token:${audience}:${userAccessToken}`,
+      };
+    },
+    audienceOf: (headers: HeadersInit | undefined) => parse(headers)?.audience,
+    userTokenOf: (headers: HeadersInit | undefined) =>
+      parse(headers)?.userToken,
+  };
+  return fake as unknown as ReturnType<typeof fakeServiceTokens>;
+}
+
+function parse(
+  headers: HeadersInit | undefined,
+): { audience: string; userToken?: string } | undefined {
+  const auth = new Headers(headers).get("authorization") ?? "";
+  const match =
+    /^Bearer (?:service-token:([^:]+)|exchanged-token:([^:]+):(.+))$/.exec(
+      auth,
+    );
+  if (!match) return undefined;
+  return match[1]
+    ? { audience: match[1] }
+    : { audience: match[2]!, userToken: match[3]! };
 }

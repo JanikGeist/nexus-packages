@@ -28,21 +28,21 @@ export class AppModule {}
 
 The module is global: guards and `ServiceTokenClient` are available in every module.
 
-| Option           | Default                                                | Notes                                                                       |
-| ---------------- | ------------------------------------------------------ | --------------------------------------------------------------------------- |
-| `serviceName`    | required                                               | Its Keycloak client ID: `azp` of the tokens it gets, `aud` it accepts       |
-| `callsServices`  | `false`                                                | `true` when it calls other services; then the client secret is required     |
-| `clientSecret`   | `OIDC_CLIENT_SECRET`                                   | From nexus-infra `make keycloak-services`; only for `callsServices`         |
-| `tokenUrl`       | `OIDC_TOKEN_URL`, else `OIDC_JWKS_URL` with `/token`   | In-network token endpoint; only for `callsServices`                         |
-| `allowedCallers` | `ALLOWED_CALLERS` (comma-separated)                    | `azp` values accepted on internal routes. **Empty denies every caller**     |
+| Option           | Default                                              | Notes                                                                   |
+| ---------------- | ---------------------------------------------------- | ----------------------------------------------------------------------- |
+| `serviceName`    | required                                             | Its Keycloak client ID: `azp` of the tokens it gets, `aud` it accepts   |
+| `callsServices`  | `false`                                              | `true` when it calls other services; then the client secret is required |
+| `clientSecret`   | `OIDC_CLIENT_SECRET`                                 | From nexus-infra `make keycloak-services`; only for `callsServices`     |
+| `tokenUrl`       | `OIDC_TOKEN_URL`, else `OIDC_JWKS_URL` with `/token` | In-network token endpoint; only for `callsServices`                     |
+| `allowedCallers` | `ALLOWED_CALLERS` (comma-separated)                  | `azp` values accepted on internal routes. **Empty denies every caller** |
 
 Token verification (user requests and internal routes) reads the environment only:
 
-| Variable        | Example                                                        | Notes                                    |
-| --------------- | -------------------------------------------------------------- | ---------------------------------------- |
-| `OIDC_ISSUER`   | `https://auth.<domain>/realms/nexus` (dev `http://localhost:8180/realms/nexus`) | The `iss` the tokens carry |
-| `OIDC_JWKS_URL` | `http://keycloak:8080/realms/nexus/protocol/openid-connect/certs` | In-network; keys are cached and refreshed |
-| `OIDC_AUDIENCE` | `nexus-api` (default)                                          | The `aud` the tokens must carry          |
+| Variable        | Example                                                                         | Notes                                     |
+| --------------- | ------------------------------------------------------------------------------- | ----------------------------------------- |
+| `OIDC_ISSUER`   | `https://auth.<domain>/realms/nexus` (dev `http://localhost:8180/realms/nexus`) | The `iss` the tokens carry                |
+| `OIDC_JWKS_URL` | `http://keycloak:8080/realms/nexus/protocol/openid-connect/certs`               | In-network; keys are cached and refreshed |
+| `OIDC_AUDIENCE` | `nexus-api` (default)                                                           | The `aud` the tokens must carry           |
 
 The configuration is validated when the app boots. An invalid one throws
 `AuthzConfigError`, which lists every problem, instead of failing on the first request.
@@ -117,15 +117,15 @@ exchanges a user's token for services listed as exchangers. Both lists live in n
 
 ## Token contract (internal routes)
 
-|                 |                                                                                                     |
-| --------------- | --------------------------------------------------------------------------------------------------- |
-| Algorithm       | RS256, signed by the realm (`OIDC_JWKS_URL`)                                                        |
-| Required        | `iss` = `OIDC_ISSUER`, exactly one `aud` = the receiver's `serviceName`, `exp`, `sub`, `typ=Bearer` |
-| Caller          | `azp`, which must be in `ALLOWED_CALLERS`                                                           |
+|                 |                                                                                                          |
+| --------------- | -------------------------------------------------------------------------------------------------------- |
+| Algorithm       | RS256, signed by the realm (`OIDC_JWKS_URL`)                                                             |
+| Required        | `iss` = `OIDC_ISSUER`, exactly one `aud` = the receiver's `serviceName`, `exp`, `sub`, `typ=Bearer`      |
+| Caller          | `azp`, which must be in `ALLOWED_CALLERS`                                                                |
 | User            | The caller's own token has `client_id` = `azp` and names no user; an exchanged token's `sub` is the user |
-| Ignored         | Every other claim, including roles: a service token never grants a role                             |
-| Lifetime        | Keycloak's access-token lifespan (5 min); renewed a minute before it expires                       |
-| Clock tolerance | 30 s                                                                                                |
+| Ignored         | Every other claim, including roles: a service token never grants a role                                  |
+| Lifetime        | Keycloak's access-token lifespan (5 min); renewed a minute before it expires                             |
+| Clock tolerance | 30 s                                                                                                     |
 
 `createTestOidc().serviceToken(caller, audience, { userId? })` issues both kinds in tests.
 
