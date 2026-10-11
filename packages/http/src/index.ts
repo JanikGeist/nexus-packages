@@ -19,3 +19,4 @@ export {
   problemValidationExceptionFactory,
 } from "./validation";
 export { applyRuntimeDefaults } from "./runtime";
+export { UuidParam } from "./uuid-param";
