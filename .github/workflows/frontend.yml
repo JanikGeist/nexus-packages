@@ -6,7 +6,7 @@ on:
     inputs:
       node-version:
         type: string
-        default: "20"
+        default: "22"
       typecheck:
         description: Run `npm run typecheck` (switched on by TKT-134)
         type: boolean
@@ -15,6 +15,12 @@ on:
         description: Fail the run on a high or critical advisory (report-only until TKT-134)
         type: boolean
         default: false
+      audit-allowlist:
+        description: >-
+          JSON file of accepted advisories, each with a GHSA id, reason and review date
+          (`until`); a missing file means nothing is accepted
+        type: string
+        default: .audit-allowlist.json
 
 permissions: {}
 
@@ -71,8 +77,67 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BLOCKING: ${{ inputs.audit-blocking }}
+          ALLOWLIST: ${{ inputs.audit-allowlist }}
         run: |
-          if ! npm audit --omit=dev --audit-level=high; then
+          npm audit --omit=dev --json > "${RUNNER_TEMP}/audit.json" || true
+          cat > "${RUNNER_TEMP}/audit-gate.mjs" <<'EOF'
+          // Fails on every high or critical advisory that the allowlist doesn't accept.
+          // An accepted advisory names its GHSA id, a reason and a review date (`until`);
+          // past that date it blocks again, so every exception gets looked at.
+          import { existsSync, readFileSync } from "node:fs";
+
+          const [auditFile, allowlistFile] = process.argv.slice(2);
+          const today = new Date().toISOString().slice(0, 10);
+          const audit = JSON.parse(readFileSync(auditFile, "utf8"));
+          if (audit.error) {
+            console.log(`::error::npm audit failed: ${audit.error.summary ?? audit.error.code}`);
+            process.exit(2);
+          }
+
+          const accepted = new Map();
+          let invalid = false;
+          if (existsSync(allowlistFile)) {
+            for (const entry of JSON.parse(readFileSync(allowlistFile, "utf8")).advisories ?? []) {
+              if (!/^GHSA(-[0-9a-z]{4}){3}$/.test(entry.id ?? "") || !entry.reason?.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(entry.until ?? "")) {
+                console.log(`::error::${allowlistFile}: every entry needs a GHSA id, a reason and an until date (YYYY-MM-DD): ${JSON.stringify(entry)}`);
+                invalid = true;
+                continue;
+              }
+              accepted.set(entry.id, entry);
+            }
+          }
+
+          const found = new Map();
+          for (const vuln of Object.values(audit.vulnerabilities ?? {})) {
+            for (const via of vuln.via) {
+              if (typeof via === "object" && ["high", "critical"].includes(via.severity)) {
+                found.set(via.url.split("/").pop(), via);
+              }
+            }
+          }
+
+          let blocking = 0;
+          for (const [id, via] of found) {
+            const entry = accepted.get(id);
+            const what = `${via.severity} ${id} in ${via.name} ${via.range}: ${via.title}`;
+            if (!entry) {
+              console.log(`::error::${what}`);
+              blocking++;
+            } else if (entry.until < today) {
+              console.log(`::error::${what} (accepted until ${entry.until}; review it and renew or fix)`);
+              blocking++;
+            } else {
+              console.log(`Accepted until ${entry.until}: ${what} (${entry.reason})`);
+            }
+          }
+          for (const id of accepted.keys()) {
+            if (!found.has(id)) console.log(`::warning::${allowlistFile}: ${id} no longer applies; remove it`);
+          }
+
+          console.log(`${found.size} high or critical advisories, ${blocking} not accepted`);
+          process.exit(blocking > 0 || invalid ? 1 : 0);
+          EOF
+          if ! node "${RUNNER_TEMP}/audit-gate.mjs" "${RUNNER_TEMP}/audit.json" "${ALLOWLIST}"; then
             echo "::warning::npm audit found high or critical advisories in production dependencies"
             [[ "${BLOCKING}" != "true" ]] || exit 1
           fi
