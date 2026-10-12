@@ -1,27 +1,29 @@
 # nexus-packages
 
-Shared TypeScript packages for the NexusOfConstructs NestJS services, published
-privately to GitHub Packages under the `@janikgeist` scope.
+Shared TypeScript packages for the NestJS services of
+[Nexus of Constructs](https://nexusofconstructs.de), published to GitHub Packages
+under the `@janikgeist` scope. The platform's infrastructure and the list of
+services are described in [nexus-infra](https://github.com/JanikGeist/nexus-infra).
 
-| Package | What it holds |
-|---|---|
-| [`@janikgeist/nexus-authz`](packages/authz) | Forwarded-identity, admin and service-token guards, `@CurrentIdentity()`, Keycloak service tokens (client credentials, token exchange) |
-| [`@janikgeist/nexus-messaging`](packages/messaging) | RabbitMQ publisher, transactional outbox and idempotent consumers |
-| [`@janikgeist/nexus-http`](packages/http) | RFC 9457 Problem Details errors: exception filter, validation factory, Swagger schema |
-| [`@janikgeist/nexus-config`](packages/config) | Shared ESLint (flat config), Prettier and tsconfig presets |
+| Package                                             | What it holds                                                                                                                          |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@janikgeist/nexus-authz`](packages/authz)         | Forwarded-identity, admin and service-token guards, `@CurrentIdentity()`, Keycloak service tokens (client credentials, token exchange) |
+| [`@janikgeist/nexus-messaging`](packages/messaging) | RabbitMQ publisher, transactional outbox and idempotent consumers                                                                      |
+| [`@janikgeist/nexus-http`](packages/http)           | RFC 9457 Problem Details errors: exception filter, validation factory, Swagger schema                                                  |
+| [`@janikgeist/nexus-config`](packages/config)       | Shared ESLint (flat config), Prettier and tsconfig presets                                                                             |
 
 ## Shared CI workflows
 
 Every repo's CI is built from the reusable workflows in [`.github/workflows`](.github/workflows):
 
-| Workflow | Used by | Does |
-|---|---|---|
-| `node-service.yml` | NestJS services | typecheck, lint, format, tests; `npm audit` (high+) |
-| `symfony.yml` | nexus-user | PHPUnit; `composer audit` (high+) |
-| `frontend.yml` | nexus-frontend | lint, typecheck, build; `npm audit` (high+) with an allowlist |
-| `infra-lint.yml` | nexus-infra, nexus-workspace | shellcheck, yamllint (a repo's `.yamllint.yml` wins), actionlint |
-| `secret-scan.yml` | every repo | gitleaks over the commits of a pull request |
-| `deploy.yml` | every deployed repo, on a `v*` tag | SSH deploy with a pinned host key; `$REF` is the validated tag |
+| Workflow           | Used by                            | Does                                                             |
+| ------------------ | ---------------------------------- | ---------------------------------------------------------------- |
+| `node-service.yml` | NestJS services                    | typecheck, lint, format, tests; `npm audit` (high+)              |
+| `symfony.yml`      | nexus-user                         | PHPUnit; `composer audit` (high+)                                |
+| `frontend.yml`     | nexus-frontend                     | lint, typecheck, build; `npm audit` (high+) with an allowlist    |
+| `infra-lint.yml`   | nexus-infra, nexus-workspace       | shellcheck, yamllint (a repo's `.yamllint.yml` wins), actionlint |
+| `secret-scan.yml`  | every repo                         | gitleaks over the commits of a pull request                      |
+| `deploy.yml`       | every deployed repo, on a `v*` tag | SSH deploy with a pinned host key; `$REF` is the validated tag   |
 
 A service's `ci-cd.yml` calls them by **commit SHA** (Dependabot keeps the pins current):
 
@@ -59,10 +61,16 @@ jobs:
   ```json
   {
     "advisories": [
-      { "id": "GHSA-vfj7-8cjw-p6xm", "package": "braces", "reason": "build tooling only, no fix released", "until": "2027-01-12" }
+      {
+        "id": "GHSA-vfj7-8cjw-p6xm",
+        "package": "braces",
+        "reason": "build tooling only, no fix released",
+        "until": "2027-01-12"
+      }
     ]
   }
   ```
+
 - The other private repos may call these workflows because this repo's Actions access is set to
   "accessible from repositories owned by the user".
 
@@ -81,7 +89,7 @@ jobs:
 3. Installs need a token in `NODE_AUTH_TOKEN`, even for reading:
    - **Service CI:** the repo's own `GITHUB_TOKEN` with `permissions: packages: read`.
      The service repo must be granted read access in the package's settings
-     (*Package settings → Manage Actions access*).
+     (_Package settings → Manage Actions access_).
    - **Local machine / VPS:** a classic personal access token with only the
      `read:packages` scope. Fine-grained tokens don't work with GitHub Packages.
      Docker builds receive it as a BuildKit secret so it never lands in an image layer.
@@ -99,7 +107,7 @@ ESLint, Prettier, Jest) is installed at the root; this repo lints with
 `@janikgeist/nexus-config` from source.
 
 A **new package** has no read access for any repo: grant it once per consuming
-repo in the package settings on GitHub (*Manage Actions access*), or their CI's
+repo in the package settings on GitHub (_Manage Actions access_), or their CI's
 `npm ci` fails with `403 read_package`.
 
 ## Releasing
@@ -108,3 +116,10 @@ See [docs/branching-and-prs.md](docs/branching-and-prs.md). In short: bump the
 `version` of each changed package in its `package.json` as part of the PR, merge,
 then push a `v*` tag. CI publishes every package whose version isn't in the
 registry yet; unchanged packages are skipped.
+
+## License
+
+[Apache License 2.0](LICENSE), see also [NOTICE](NOTICE); every package ships
+both files. Provided as is, without support. Contributions are not accepted
+([CONTRIBUTING.md](CONTRIBUTING.md)); security issues go through
+[SECURITY.md](SECURITY.md).

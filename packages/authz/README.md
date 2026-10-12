@@ -165,3 +165,10 @@ expect(
 ).toEqual([]);
 expect(checkMcpToolGuards([TodosController, LabelsController])).toEqual([]);
 ```
+
+## License
+
+[Apache License 2.0](LICENSE), see also [NOTICE](NOTICE). Part of
+[Nexus of Constructs](https://nexusofconstructs.de)
+([source](https://github.com/JanikGeist/nexus-packages)); provided as is,
+without support.
