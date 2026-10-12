@@ -1,9 +1,15 @@
 // Fails if any workspace package would publish files other than its build
-// output, package.json and README. Guards against leaking tests, fixtures or
-// env files into the registry.
+// output, package.json, README, LICENSE and NOTICE. Guards against leaking
+// tests, fixtures or env files into the registry.
 import { execFileSync } from "node:child_process";
 
-const ALLOWED = [/^dist\//, /^package\.json$/, /^README\.md$/];
+const ALLOWED = [
+  /^dist\//,
+  /^package\.json$/,
+  /^README\.md$/,
+  /^LICENSE$/,
+  /^NOTICE$/,
+];
 
 const workspaces = JSON.parse(
   execFileSync("npm", ["query", ".workspace"], { encoding: "utf8" }),

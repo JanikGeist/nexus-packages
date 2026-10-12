@@ -1,12 +1,14 @@
 {
   "name": "@janikgeist/nexus-messaging",
   "version": "0.1.1",
+  "license": "Apache-2.0",
   "description": "RabbitMQ publisher, transactional outbox and idempotent consumers for the NexusOfConstructs NestJS services",
-  "license": "UNLICENSED",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "LICENSE",
+    "NOTICE"
   ],
   "repository": {
     "type": "git",
