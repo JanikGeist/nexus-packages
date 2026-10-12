@@ -71,7 +71,7 @@ jobs:
           fi
 
   lint-workflows:
-    name: Workflow lint & deploy script
+    name: Workflow lint & scripts
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -92,6 +92,9 @@ jobs:
       # The deploy job only runs on a release; this runs its remote script now.
       - name: Deploy script
         run: node scripts/test-deploy-script.mjs
+
+      - name: Frontend audit gate
+        run: node scripts/test-audit-gate.mjs
 
   secret-scan:
     uses: ./.github/workflows/secret-scan.yml

@@ -18,7 +18,7 @@ Every repo's CI is built from the reusable workflows in [`.github/workflows`](.g
 |---|---|---|
 | `node-service.yml` | NestJS services | typecheck, lint, format, tests; `npm audit` (high+) |
 | `symfony.yml` | nexus-user | PHPUnit; `composer audit` (high+) |
-| `frontend.yml` | nexus-frontend | lint, build, optional typecheck; `npm audit` (high+) |
+| `frontend.yml` | nexus-frontend | lint, typecheck, build; `npm audit` (high+) with an allowlist |
 | `infra-lint.yml` | nexus-infra, nexus-workspace | shellcheck, yamllint (a repo's `.yamllint.yml` wins), actionlint |
 | `secret-scan.yml` | every repo | gitleaks over the commits of a pull request |
 | `deploy.yml` | every deployed repo, on a `v*` tag | SSH deploy with a pinned host key; `$REF` is the validated tag |
@@ -52,6 +52,17 @@ jobs:
   are never queued behind them.
 - The dependency audit is report-only (a warning) until the current advisories are cleared; `audit-blocking: true`
   makes it fail the run.
+- `frontend.yml` accepts advisories that have no fix yet through `.audit-allowlist.json` in the calling repo
+  (input `audit-allowlist`). Each entry names one advisory, why it's accepted and until when; after that date
+  it blocks again. Entries that no longer apply are reported as a warning:
+
+  ```json
+  {
+    "advisories": [
+      { "id": "GHSA-vfj7-8cjw-p6xm", "package": "braces", "reason": "build tooling only, no fix released", "until": "2027-01-12" }
+    ]
+  }
+  ```
 - The other private repos may call these workflows because this repo's Actions access is set to
   "accessible from repositories owned by the user".
 
