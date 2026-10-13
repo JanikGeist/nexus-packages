@@ -46,14 +46,14 @@ export function configureApp(app: NestExpressApplication): void {
 
 ## What the filter does
 
-| Thrown | Response |
-|---|---|
-| `NotFoundException("Recipe not found")` and other Nest 4xx exceptions | That status, the message as `detail` (the status phrase if there is none) |
-| `ProblemException` | Its `type`, `title`, `detail` and extension members, as given |
-| A validation failure (with the factory above) | 400, `errors: [{ field, message }]` with paths like `lines[2].amount`; `detail` is the single message or `"3 fields are invalid"` |
-| A body over the parser limit / invalid JSON | 413 / 400 |
-| Prisma `P2025` (record not found) / `P2002` (unique violation) | 404 / 409 |
-| Anything else, and every 5xx | 5xx with a generic `detail`; the real error is logged once with its stack |
+| Thrown                                                                | Response                                                                                                                          |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `NotFoundException("Recipe not found")` and other Nest 4xx exceptions | That status, the message as `detail` (the status phrase if there is none)                                                         |
+| `ProblemException`                                                    | Its `type`, `title`, `detail` and extension members, as given                                                                     |
+| A validation failure (with the factory above)                         | 400, `errors: [{ field, message }]` with paths like `lines[2].amount`; `detail` is the single message or `"3 fields are invalid"` |
+| A body over the parser limit / invalid JSON                           | 413 / 400                                                                                                                         |
+| Prisma `P2025` (record not found) / `P2002` (unique violation)        | 404 / 409                                                                                                                         |
+| Anything else, and every 5xx                                          | 5xx with a generic `detail`; the real error is logged once with its stack                                                         |
 
 `instance` is the request path, prefixed with `X-Forwarded-Prefix` (set by
 Traefik's strip-prefix middleware) so it matches the URL the client called.
@@ -107,3 +107,10 @@ import { setupOpenApi } from "@janikgeist/nexus-http/swagger";
 
 setupOpenApi(app, SwaggerModule.createDocument(app, swaggerConfig));
 ```
+
+## License
+
+[Apache License 2.0](LICENSE), see also [NOTICE](NOTICE). Part of
+[Nexus of Constructs](https://nexusofconstructs.de)
+([source](https://github.com/JanikGeist/nexus-packages)); provided as is,
+without support.

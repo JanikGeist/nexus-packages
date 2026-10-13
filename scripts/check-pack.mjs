@@ -1,9 +1,15 @@
 // Fails if any workspace package would publish files other than its build
-// output, package.json and README. Guards against leaking tests, fixtures or
-// env files into the registry.
+// output, package.json, README, LICENSE and NOTICE. Guards against leaking
+// tests, fixtures or env files into the registry.
 import { execFileSync } from "node:child_process";
 
-const ALLOWED = [/^dist\//, /^package\.json$/, /^README\.md$/];
+const ALLOWED = [
+  /^dist\//,
+  /^package\.json$/,
+  /^README\.md$/,
+  /^LICENSE$/,
+  /^NOTICE$/,
+];
 
 const workspaces = JSON.parse(
   execFileSync("npm", ["query", ".workspace"], { encoding: "utf8" }),
@@ -20,6 +26,13 @@ for (const { name, location } of workspaces) {
   );
   const files = result.files.map((f) => f.path);
   const unexpected = files.filter((p) => !ALLOWED.some((re) => re.test(p)));
+  // npm adds LICENSE on its own but never NOTICE; Apache-2.0 needs both.
+  for (const required of ["LICENSE", "NOTICE"]) {
+    if (!files.includes(required)) {
+      console.error(`${name}: ${required} is missing from the package`);
+      ok = false;
+    }
+  }
   if (!files.some((p) => p.startsWith("dist/"))) {
     console.error(`${name}: no dist/ files in the package — was it built?`);
     ok = false;

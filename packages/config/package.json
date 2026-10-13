@@ -1,8 +1,8 @@
 {
   "name": "@janikgeist/nexus-config",
   "version": "0.1.0",
+  "license": "Apache-2.0",
   "description": "Shared ESLint (flat config), Prettier and tsconfig presets for the NexusOfConstructs TypeScript repos",
-  "license": "UNLICENSED",
   "exports": {
     "./eslint": "./dist/eslint.mjs",
     "./prettier": "./dist/prettier.json",
@@ -10,7 +10,9 @@
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE",
+    "NOTICE"
   ],
   "repository": {
     "type": "git",

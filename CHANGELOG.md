@@ -1,0 +1,135 @@
+# Changelog
+
+All notable changes to this project are documented here. The format is based on
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Published under the Apache License 2.0, with NOTICE, SECURITY.md, CONTRIBUTING.md, a README and this changelog
+- Each package ships LICENSE and NOTICE and declares `"license": "Apache-2.0"` from its next version
+
+## [0.16.0] - 2026-10-12
+
+### Changed
+
+- Audit gate with an allowlist of accepted advisories
+
+## [0.15.0] - 2026-10-11
+
+### Changed
+
+- NestJS 11 for the packages; nexus-http UuidParam
+
+## [0.14.0] - 2026-10-11
+
+### Added
+
+- : Negative token tests for the identity guard
+- Keycloak service tokens instead of the shared HMAC secret
+
+## [0.13.0] - 2026-10-10
+
+### Added
+
+- Verify the Keycloak access token on user requests (0.8.0)
+
+## [0.12.0] - 2026-10-10
+
+### Added
+
+- Runtime defaults and OpenAPI setup for every service (0.2.0)
+
+## [0.11.0] - 2026-10-10
+
+### Changed
+
+- Shared workflows for every repo, pinned and least-privilege
+
+## [0.10.0] - 2026-10-10
+
+### Added
+
+- Delegation tokens carry aud and sub, require exp (0.7.0)
+
+## [0.9.0] - 2026-10-07
+
+### Added
+
+- Shared ESLint, Prettier and tsconfig preset
+
+## [0.8.0] - 2026-10-06
+
+### Added
+
+- RFC 9457 Problem Details package
+
+## [0.7.0] - 2026-10-06
+
+### Added
+
+- Consequence on a sensitive tool's preview (0.6.0)
+
+## [0.6.0] - 2026-10-06
+
+### Added
+
+- List previews for batch MCP tools (0.5.0)
+
+## [0.5.0] - 2026-10-05
+
+### Added
+
+- Preview for sensitive MCP tools (0.4.0)
+
+## [0.4.0] - 2026-10-05
+
+### Added
+
+- Annotation hints on @McpTool (0.3.0)
+
+## [0.3.0] - 2026-10-04
+
+### Added
+
+- Nexus-authz 0.2.0: @McpTool and MCP tool checks
+
+## [0.2.1] - 2026-09-30
+
+### Fixed
+
+- Count deliveries the way RabbitMQ 4 does
+
+## [0.2.0] - 2026-09-30
+
+### Added
+
+- Add @janikgeist/nexus-messaging package
+
+## [0.1.0] - 2026-09-29
+
+### Added
+
+- Initial release
+- Add @janikgeist/nexus-authz package
+
+[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.14.0...v0.15.0
+[0.14.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.13.0...v0.14.0
+[0.13.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.12.0...v0.13.0
+[0.12.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.10.0...v0.11.0
+[0.10.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.9.0...v0.10.0
+[0.9.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/JanikGeist/nexus-packages/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/JanikGeist/nexus-packages/releases/tag/v0.1.0

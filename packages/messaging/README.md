@@ -4,11 +4,11 @@ RabbitMQ messaging for the NexusOfConstructs NestJS services: a publisher, a
 transactional outbox and idempotent consumers on the topology that nexus-infra
 declares (TKT-13).
 
-| Exchange | Type | Carries |
-|---|---|---|
-| `nexus.events` | topic | Facts, routing key `<service>.<aggregate>.<event>`, e.g. `files.file.deleted` |
-| `nexus.commands` | direct | Work with one owner, e.g. `notifications.send` |
-| `nexus.dlx` | topic | Dead letters, routed to each queue's parking queue |
+| Exchange         | Type   | Carries                                                                       |
+| ---------------- | ------ | ----------------------------------------------------------------------------- |
+| `nexus.events`   | topic  | Facts, routing key `<service>.<aggregate>.<event>`, e.g. `files.file.deleted` |
+| `nexus.commands` | direct | Work with one owner, e.g. `notifications.send`                                |
+| `nexus.dlx`      | topic  | Dead letters, routed to each queue's parking queue                            |
 
 **Rule of thumb:** if the caller needs the answer to reply to the user, keep HTTP
 with a delegation JWT. If it is telling others that something happened, or asking
@@ -17,9 +17,15 @@ for work that can finish later, use the broker.
 Every message body is an envelope:
 
 ```json
-{ "id": "uuid", "type": "files.file.deleted", "version": 1,
-  "occurredAt": "ISO-8601", "source": "nexus-files",
-  "correlationId": "optional", "data": { } }
+{
+  "id": "uuid",
+  "type": "files.file.deleted",
+  "version": 1,
+  "occurredAt": "ISO-8601",
+  "source": "nexus-files",
+  "correlationId": "optional",
+  "data": {}
+}
 ```
 
 AMQP `message_id` is the envelope `id`, and `user_id` is the service's broker
@@ -75,7 +81,9 @@ consumer can trust it as the caller, the way it trusts the JWT `caller` claim.
      outbox: {
        inject: [PrismaService],
        useFactory: (prisma: PrismaService) =>
-         prismaOutboxStore<Prisma.TransactionClient>((tx) => (tx ?? prisma).outboxMessage),
+         prismaOutboxStore<Prisma.TransactionClient>(
+           (tx) => (tx ?? prisma).outboxMessage,
+         ),
      },
      idempotency: {
        inject: [PrismaService],
@@ -85,12 +93,12 @@ consumer can trust it as the caller, the way it trusts the JWT `caller` claim.
    });
    ```
 
-| Option | Default | Notes |
-|---|---|---|
-| `serviceName` | required | Broker user, `user_id`, queue prefix and event prefix |
-| `url` | `AMQP_URL` | Its user must equal `serviceName` |
-| `source` | `nexus-<serviceName>` | Envelope `source` |
-| `prefetch` | `10` | Unacknowledged deliveries per consumer channel |
+| Option        | Default               | Notes                                                 |
+| ------------- | --------------------- | ----------------------------------------------------- |
+| `serviceName` | required              | Broker user, `user_id`, queue prefix and event prefix |
+| `url`         | `AMQP_URL`            | Its user must equal `serviceName`                     |
+| `source`      | `nexus-<serviceName>` | Envelope `source`                                     |
+| `prefetch`    | `10`                  | Unacknowledged deliveries per consumer channel        |
 
 The configuration is validated when the app boots and throws
 `MessagingConfigError` listing every problem. The broker connection itself is
@@ -128,7 +136,9 @@ export class FileCleanup implements OnModuleInit {
   async onModuleInit() {
     await this.consumers.register<FileDeleted>({
       purpose: "file-cleanup", // queue todos.file-cleanup
-      bindings: [{ exchange: EVENTS_EXCHANGE, routingKey: "files.file.deleted" }],
+      bindings: [
+        { exchange: EVENTS_EXCHANGE, routingKey: "files.file.deleted" },
+      ],
       validate: (data) => toFileDeleted(data), // throw → parked at once
       handle: async ({ data, caller }) => {
         await this.todos.clearAttachment(data.fileId);
@@ -149,3 +159,10 @@ export class FileCleanup implements OnModuleInit {
   without running the handler again. Delivery is at least once: a handler should
   still tolerate running twice.
 - Parked messages can be inspected at `/rabbitmq/` (Queues → `<queue>.dlq` → Get messages).
+
+## License
+
+[Apache License 2.0](LICENSE), see also [NOTICE](NOTICE). Part of
+[Nexus of Constructs](https://nexusofconstructs.de)
+([source](https://github.com/JanikGeist/nexus-packages)); provided as is,
+without support.
