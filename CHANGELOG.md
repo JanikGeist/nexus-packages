@@ -9,7 +9,7 @@ All notable changes to this project are documented here. The format is based on
 ### Added
 
 - Published under the Apache License 2.0, with NOTICE, SECURITY.md, CONTRIBUTING.md, a README and this changelog
-- Every package ships LICENSE and NOTICE and declares `"license": "Apache-2.0"`
+- Each package ships LICENSE and NOTICE and declares `"license": "Apache-2.0"` from its next version
 
 ## [0.16.0] - 2026-10-12
 

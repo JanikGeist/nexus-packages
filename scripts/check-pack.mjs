@@ -26,6 +26,13 @@ for (const { name, location } of workspaces) {
   );
   const files = result.files.map((f) => f.path);
   const unexpected = files.filter((p) => !ALLOWED.some((re) => re.test(p)));
+  // npm adds LICENSE on its own but never NOTICE; Apache-2.0 needs both.
+  for (const required of ["LICENSE", "NOTICE"]) {
+    if (!files.includes(required)) {
+      console.error(`${name}: ${required} is missing from the package`);
+      ok = false;
+    }
+  }
   if (!files.some((p) => p.startsWith("dist/"))) {
     console.error(`${name}: no dist/ files in the package — was it built?`);
     ok = false;
