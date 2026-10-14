@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- nexus-http 0.4.0: `@janikgeist/nexus-http/safe-fetch`, an SSRF-safe fetch that pins the checked IP address for the connection (DNS rebinding), re-checks redirects and caps size and time, plus `createSafeAgent` for clients that take an http agent
 - Published under the Apache License 2.0, with NOTICE, SECURITY.md, CONTRIBUTING.md, a README and this changelog
 - Each package ships LICENSE and NOTICE and declares `"license": "Apache-2.0"` from its next version
 
