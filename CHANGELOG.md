@@ -6,8 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-10-14
+
 ### Added
 
+- nexus-http 0.4.0: `@janikgeist/nexus-http/safe-fetch`, an SSRF-safe fetch that pins the checked IP address for the connection (DNS rebinding), re-checks redirects and caps size and time, plus `createSafeAgent` for clients that take an http agent
 - Published under the Apache License 2.0, with NOTICE, SECURITY.md, CONTRIBUTING.md, a README and this changelog
 - Each package ships LICENSE and NOTICE and declares `"license": "Apache-2.0"` from its next version
 
@@ -115,7 +118,8 @@ All notable changes to this project are documented here. The format is based on
 - Initial release
 - Add @janikgeist/nexus-authz package
 
-[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.13.0...v0.14.0

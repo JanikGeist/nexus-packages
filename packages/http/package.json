@@ -1,8 +1,8 @@
 {
   "name": "@janikgeist/nexus-http",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "Apache-2.0",
-  "description": "RFC 9457 Problem Details error responses (exception filter, validation errors, Swagger schema) for the NexusOfConstructs NestJS services",
+  "description": "RFC 9457 Problem Details error responses (exception filter, validation errors, Swagger schema) and an SSRF-safe fetch for the NexusOfConstructs services",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -14,12 +14,19 @@
       "types": "./dist/swagger/index.d.ts",
       "default": "./dist/swagger/index.js"
     },
+    "./safe-fetch": {
+      "types": "./dist/safe-fetch/index.d.ts",
+      "default": "./dist/safe-fetch/index.js"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {
     "*": {
       "swagger": [
         "dist/swagger/index.d.ts"
+      ],
+      "safe-fetch": [
+        "dist/safe-fetch/index.d.ts"
       ]
     }
   },

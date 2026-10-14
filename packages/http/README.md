@@ -108,6 +108,44 @@ import { setupOpenApi } from "@janikgeist/nexus-http/swagger";
 setupOpenApi(app, SwaggerModule.createDocument(app, swaggerConfig));
 ```
 
+## SSRF-safe fetch
+
+`@janikgeist/nexus-http/safe-fetch` (0.4.0) requests URLs a user supplied (link
+previews, push endpoints, webhooks) without letting them reach anything but the
+public internet (OWASP API7:2023). It has no Nest dependency.
+
+```ts
+import { safeFetch, BlockedUrlError } from "@janikgeist/nexus-http/safe-fetch";
+
+const res = await safeFetch(url, {
+  maxBytes: 512 * 1024,
+  timeoutMs: 5000,
+  deadlineMs: 10000,
+  onOversize: "truncate",
+  headers: { "user-agent": "nexus-vacations" },
+});
+if (!res.ok) …; // any status is returned; refusals and transport failures throw
+```
+
+- Every hop is checked (http/https only, no credentials, ports 80/443 unless
+  `allowedPorts`, `httpsOnly`), and redirects are followed by hand for GET/HEAD
+  only, at most 3.
+- The host is resolved **once** per connection and every address must be public
+  unicast (`isPublicAddress`: no RFC 1918, loopback, link-local/metadata, CGNAT,
+  IPv6 outside `2000::/3`, embedded IPv4 decoded). The socket dials exactly the
+  checked address while Host, SNI and certificate check keep the name, so DNS
+  rebinding has no second lookup to use.
+- The body is capped while reading, after gzip/deflate/br decoding; one deadline
+  bounds the whole call.
+- `BlockedUrlError`: refused, never dialled. `UpstreamError`: unreachable, no
+  DNS answer (may be temporary), too large, too many redirects.
+
+`createSafeAgent("https:")` is the same address check as an `http.Agent`, for
+clients that take an agent (e.g. `web-push`'s `sendNotification(…, { agent })`);
+it checks IP literals too, but doesn't follow redirects or cap sizes.
+`assertFetchable(url)` runs the checks without a request, e.g. before a URL is
+stored. Tests pass `resolve` (a fake resolver) and `isAllowedAddress`.
+
 ## License
 
 [Apache License 2.0](LICENSE), see also [NOTICE](NOTICE). Part of
