@@ -1,4 +1,4 @@
-# @janikgeist/nexus-http
+# @nexusofconstructs/http
 
 Error responses for the NexusOfConstructs NestJS services: every error is an
 [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) Problem Details object with
@@ -24,7 +24,7 @@ import {
   applyRuntimeDefaults,
   ProblemDetailsFilter,
   problemValidationExceptionFactory,
-} from "@janikgeist/nexus-http";
+} from "@nexusofconstructs/http";
 
 export function configureApp(app: NestExpressApplication): void {
   applyRuntimeDefaults(app);
@@ -66,7 +66,7 @@ When the frontend has to react to one problem in particular, give it its own typ
 and list it in the service README:
 
 ```ts
-import { ProblemException, problemType } from "@janikgeist/nexus-http";
+import { ProblemException, problemType } from "@nexusofconstructs/http";
 
 throw new ProblemException({
   status: 409,
@@ -80,7 +80,7 @@ throw new ProblemException({
 ## UUID route parameters
 
 ```ts
-import { UuidParam } from "@janikgeist/nexus-http";
+import { UuidParam } from "@nexusofconstructs/http";
 
 @Get(":id")
 get(@UuidParam("id") id: string) {}
@@ -94,7 +94,7 @@ as `:id([0-9a-f]{8}-…)`, which used to give that 404 by not matching. With pla
 
 ## OpenAPI
 
-`@janikgeist/nexus-http/swagger` exports `ProblemDetailsDto` and
+`@nexusofconstructs/http/swagger` exports `ProblemDetailsDto` and
 `ValidationProblemDto` for `@ApiNotFoundResponse({ type: ProblemDetailsDto })` etc.
 It needs `@nestjs/swagger`; the main entry point doesn't.
 
@@ -103,19 +103,19 @@ nexus-mcp and the mcp-gate read, and the Swagger UI at `/docs` only when
 `NODE_ENV` isn't `production`:
 
 ```ts
-import { setupOpenApi } from "@janikgeist/nexus-http/swagger";
+import { setupOpenApi } from "@nexusofconstructs/http/swagger";
 
 setupOpenApi(app, SwaggerModule.createDocument(app, swaggerConfig));
 ```
 
 ## SSRF-safe fetch
 
-`@janikgeist/nexus-http/safe-fetch` (0.4.0) requests URLs a user supplied (link
+`@nexusofconstructs/http/safe-fetch` (0.4.0) requests URLs a user supplied (link
 previews, push endpoints, webhooks) without letting them reach anything but the
 public internet (OWASP API7:2023). It has no Nest dependency.
 
 ```ts
-import { safeFetch, BlockedUrlError } from "@janikgeist/nexus-http/safe-fetch";
+import { safeFetch, BlockedUrlError } from "@nexusofconstructs/http/safe-fetch";
 
 const res = await safeFetch(url, {
   maxBytes: 512 * 1024,

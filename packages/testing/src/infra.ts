@@ -45,7 +45,7 @@ export function requireEnv(name: string): string {
   if (value === undefined || value === "") {
     throw new Error(
       `${name} is not set: run the integration tests with the global setup of ` +
-        `@janikgeist/nexus-testing (jest globalSetup "@janikgeist/nexus-testing/global-setup")`,
+        `@nexusofconstructs/testing (jest globalSetup "@nexusofconstructs/testing/global-setup")`,
     );
   }
   return value;

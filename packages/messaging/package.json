@@ -1,6 +1,6 @@
 {
-  "name": "@janikgeist/nexus-messaging",
-  "version": "0.3.1",
+  "name": "@nexusofconstructs/messaging",
+  "version": "1.0.0",
   "license": "Apache-2.0",
   "description": "RabbitMQ publisher, transactional outbox and idempotent consumers for the NexusOfConstructs NestJS services",
   "main": "dist/index.js",
@@ -16,7 +16,8 @@
     "directory": "packages/messaging"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public",
+    "provenance": true
   },
   "engines": {
     "node": ">=20"

@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **Breaking:** the packages are published to npmjs.com under the `@nexusofconstructs` scope, with provenance, all at 1.0.0: `@janikgeist/nexus-authz` is now `@nexusofconstructs/authz`, and likewise `http`, `messaging`, `config` and `testing`. Installing them needs no token or `.npmrc` any more
+- Releases publish through npm trusted publishing (OIDC) instead of a registry token
+- The shared `node-service.yml`, `frontend.yml` and `image.yml` workflows no longer pass a registry token to `npm ci`, `npm audit` or the image build and drop the `packages: read` permission
 - nexus-messaging 0.3.1: the outbox relay backs off while idle (1 s doubling up to 30 s) and returns to 1 s after an enqueue or any pass that found work, so an idle service no longer queries its database every second
 - Every job in the reusable workflows has a `timeout-minutes` (10 to 20 minutes), so a hung job stops instead of running for GitHub's six-hour default
 

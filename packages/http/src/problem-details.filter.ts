@@ -8,7 +8,7 @@ import {
 import type { ProblemDetails } from "./problem-details";
 import { PROBLEM_JSON, ProblemException, statusTitle } from "./problem-details";
 
-/** The slices of Express' request and response the filter uses, kept structural like nexus-authz. */
+/** The slices of Express' request and response the filter uses, kept structural like the authz package. */
 interface HttpRequest {
   headers: Record<string, string | string[] | undefined>;
   originalUrl?: string;

@@ -1,4 +1,4 @@
-# @janikgeist/nexus-testing
+# @nexusofconstructs/testing
 
 Integration tests for the NexusOfConstructs NestJS services against **real** MySQL and RabbitMQ, the
 same images nexus-infra runs in production, started with [Testcontainers](https://node.testcontainers.org/).
@@ -24,8 +24,8 @@ import base from "./jest.config";
 const config: Config = {
   ...base,
   testRegex: "test/.*\\.int-spec\\.ts$",
-  globalSetup: "@janikgeist/nexus-testing/global-setup",
-  globalTeardown: "@janikgeist/nexus-testing/global-teardown",
+  globalSetup: "@nexusofconstructs/testing/global-setup",
+  globalTeardown: "@nexusofconstructs/testing/global-teardown",
   testTimeout: 60_000,
 };
 
@@ -43,7 +43,7 @@ import {
   createTestBroker,
   createTestDatabase,
   type TestBroker,
-} from "@janikgeist/nexus-testing";
+} from "@nexusofconstructs/testing";
 
 let broker: TestBroker;
 

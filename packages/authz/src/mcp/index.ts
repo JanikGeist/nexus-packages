@@ -1,4 +1,4 @@
-// `@janikgeist/nexus-authz/mcp`: opting service routes in as MCP tools for
+// `@nexusofconstructs/authz/mcp`: opting service routes in as MCP tools for
 // nexus-mcp. A separate entry point because it needs @nestjs/swagger.
 export {
   MCP_READ_SCOPE,

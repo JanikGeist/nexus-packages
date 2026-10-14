@@ -1,6 +1,6 @@
 # Checks for a NestJS + Prisma service: typecheck, lint, format, tests, and a
 # dependency audit; with `integration: true` also the integration suites
-# against real MySQL and RabbitMQ (@janikgeist/nexus-testing, Docker). Each repo's ci-cd.yml calls this next to secret-scan.yml and,
+# against real MySQL and RabbitMQ (@nexusofconstructs/testing, Docker). Each repo's ci-cd.yml calls this next to secret-scan.yml and,
 # on a tag, deploy.yml.
 name: Node service
 
@@ -28,7 +28,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      packages: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -40,8 +39,6 @@ jobs:
           cache: npm
 
       - run: npm ci
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Generate Prisma client
         run: npm run --if-present prisma:generate
@@ -94,7 +91,6 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      packages: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -106,7 +102,6 @@ jobs:
 
       - name: npm audit (production dependencies, high and critical)
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BLOCKING: ${{ inputs.audit-blocking }}
         run: |
           if ! npm audit --omit=dev --audit-level=high; then
