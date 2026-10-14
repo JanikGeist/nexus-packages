@@ -36,7 +36,18 @@ async function listen(host: string, port = 0): Promise<TestServer> {
     hits.push(req);
     handler(req, res);
   });
-  await new Promise<void>((resolve) => server.listen(port, host, resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", (err: NodeJS.ErrnoException) =>
+      reject(
+        err.code === "EADDRNOTAVAIL"
+          ? new Error(
+              `Cannot bind ${host}; on macOS add it with: sudo ifconfig lo0 alias ${host}`,
+            )
+          : err,
+      ),
+    );
+    server.listen(port, host, resolve);
+  });
   return {
     port: (server.address() as AddressInfo).port,
     hits,
@@ -236,7 +247,24 @@ describe("safeFetch", () => {
       return jest.fn(async () => (calls++ === 0 ? [PUBLIC_IP] : [INTERNAL_IP]));
     };
 
-    it("a check at input time and a later fetch: the fetch re-resolves and refuses", async () => {
+    /**
+     * The pinning itself: within one hop the name is resolved once and the
+     * socket dials that address. A check that resolved and then let Node
+     * resolve again for the connect would get the internal answer and land on
+     * the internal server.
+     */
+    it("one hop: resolved once, and the checked address is the one dialled", async () => {
+      const resolve = rebinding();
+
+      const res = await safeFetch(url(), options(resolve));
+
+      expect(res.status).toBe(200);
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(site.hits).toHaveLength(1);
+      expect(internal.hits).toHaveLength(0);
+    });
+
+    it("a URL checked when stored is checked again when fetched", async () => {
       const resolve = rebinding();
 
       await assertFetchable(new URL(url()), {
