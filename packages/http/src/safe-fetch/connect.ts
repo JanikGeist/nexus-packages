@@ -117,6 +117,18 @@ export type SafeAgentOptions = AddressPolicy & http.AgentOptions;
  * It does not follow redirects or limit sizes; {@link safeFetch} does.
  */
 export function createSafeAgent(
+  protocol: "https:",
+  options?: SafeAgentOptions,
+): https.Agent;
+export function createSafeAgent(
+  protocol: "http:",
+  options?: SafeAgentOptions,
+): http.Agent;
+export function createSafeAgent(
+  protocol: "http:" | "https:",
+  options?: SafeAgentOptions,
+): http.Agent;
+export function createSafeAgent(
   protocol: "http:" | "https:",
   options: SafeAgentOptions = {},
 ): http.Agent {

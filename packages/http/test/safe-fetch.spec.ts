@@ -1,4 +1,5 @@
 import * as http from "node:http";
+import * as https from "node:https";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
 import {
@@ -473,6 +474,13 @@ describe("createSafeAgent", () => {
       get(`http://${INTERNAL_IP}:${internal.port}/`, agent),
     ).rejects.toThrow(BlockedUrlError);
     expect(internal.hits).toHaveLength(0);
+  });
+
+  /** web-push refuses any agent that isn't one (`instanceof https.Agent`). */
+  it("is an https.Agent for https", () => {
+    const agent = createSafeAgent("https:");
+    expect(agent).toBeInstanceOf(https.Agent);
+    agent.destroy();
   });
 
   it("connects when the policy allows the address", async () => {
