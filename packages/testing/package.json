@@ -1,0 +1,64 @@
+{
+  "name": "@janikgeist/nexus-testing",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "description": "Integration test harness for the NexusOfConstructs NestJS services: real MySQL and RabbitMQ in Testcontainers, a migrated database and an isolated broker vhost per test file",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./global-setup": {
+      "types": "./dist/global-setup.d.ts",
+      "default": "./dist/global-setup.js"
+    },
+    "./global-teardown": {
+      "types": "./dist/global-teardown.d.ts",
+      "default": "./dist/global-teardown.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "typesVersions": {
+    "*": {
+      "global-setup": [
+        "dist/global-setup.d.ts"
+      ],
+      "global-teardown": [
+        "dist/global-teardown.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JanikGeist/nexus-packages.git",
+    "directory": "packages/testing"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "jest",
+    "prepack": "npm run build",
+    "test:integration": "jest -c jest.integration.config.ts"
+  },
+  "dependencies": {
+    "amqplib": "^0.10.8",
+    "testcontainers": "11.14.0"
+  },
+  "devDependencies": {
+    "@types/amqplib": "^0.10.7",
+    "prisma": "5.22.0"
+  }
+}

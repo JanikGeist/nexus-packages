@@ -1,0 +1,13 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Note {
+  id          String @id @default(uuid())
+  ownerUserId String @map("owner_user_id")
+  title       String @db.VarChar(255)
+
+  @@index([ownerUserId])
+  @@map("notes")
+}

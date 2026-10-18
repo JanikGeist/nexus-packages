@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- nexus-testing 0.1.0: integration test harness for the services, with MySQL and RabbitMQ (the production images) in Testcontainers, a migrated database per test file, a migration drift check, `openApiOperations` for route-complete test matrices, and an isolated broker vhost per test file whose users have the production permissions
+- `node-service.yml`: `integration` input, which runs `npm run test:integration` in its own job
+
 ## [0.18.0] - 2026-10-18
 
 ### Added

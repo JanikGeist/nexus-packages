@@ -11,19 +11,20 @@ services are described in [nexus-infra](https://github.com/JanikGeist/nexus-infr
 | [`@janikgeist/nexus-messaging`](packages/messaging) | RabbitMQ publisher, transactional outbox and idempotent consumers                                                                      |
 | [`@janikgeist/nexus-http`](packages/http)           | RFC 9457 Problem Details errors: exception filter, validation factory, Swagger schema                                                  |
 | [`@janikgeist/nexus-config`](packages/config)       | Shared ESLint (flat config), Prettier and tsconfig presets                                                                             |
+| [`@janikgeist/nexus-testing`](packages/testing)     | Integration test harness: real MySQL and RabbitMQ in Testcontainers, a migrated database and an isolated vhost per test file           |
 
 ## Shared CI workflows
 
 Every repo's CI is built from the reusable workflows in [`.github/workflows`](.github/workflows):
 
-| Workflow           | Used by                            | Does                                                             |
-| ------------------ | ---------------------------------- | ---------------------------------------------------------------- |
-| `node-service.yml` | NestJS services                    | typecheck, lint, format, tests; `npm audit` (high+)              |
-| `symfony.yml`      | nexus-user                         | PHPUnit; `composer audit` (high+)                                |
-| `frontend.yml`     | nexus-frontend                     | lint, typecheck, build; `npm audit` (high+) with an allowlist    |
-| `infra-lint.yml`   | nexus-infra, nexus-workspace       | shellcheck, yamllint (a repo's `.yamllint.yml` wins), actionlint |
-| `secret-scan.yml`  | every repo                         | gitleaks over the commits of a pull request                      |
-| `deploy.yml`       | every deployed repo, on a `v*` tag | SSH deploy with a pinned host key; `$REF` is the validated tag   |
+| Workflow           | Used by                            | Does                                                                                                                         |
+| ------------------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `node-service.yml` | NestJS services                    | typecheck, lint, format, tests; `npm audit` (high+); with `integration: true` also `npm run test:integration` in its own job |
+| `symfony.yml`      | nexus-user                         | PHPUnit; `composer audit` (high+)                                                                                            |
+| `frontend.yml`     | nexus-frontend                     | lint, typecheck, build; `npm audit` (high+) with an allowlist                                                                |
+| `infra-lint.yml`   | nexus-infra, nexus-workspace       | shellcheck, yamllint (a repo's `.yamllint.yml` wins), actionlint                                                             |
+| `secret-scan.yml`  | every repo                         | gitleaks over the commits of a pull request                                                                                  |
+| `deploy.yml`       | every deployed repo, on a `v*` tag | SSH deploy with a pinned host key; `$REF` is the validated tag                                                               |
 
 A service's `ci-cd.yml` calls them by **commit SHA** (Dependabot keeps the pins current):
 
