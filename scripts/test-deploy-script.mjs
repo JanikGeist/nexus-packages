@@ -39,12 +39,24 @@ inWork("tag", "v1.2.3");
 inWork("push", "-q", "origin", "HEAD", "v1.2.3");
 git("clone", "-q", "origin.git", "vps");
 
-function deploy(name, { commands, health = "", registryLogin = "false" }) {
+function deploy(
+  name,
+  {
+    commands = "",
+    health = "",
+    registryLogin = "false",
+    image = "",
+    action = "deploy",
+  },
+) {
   const env = {
     ...process.env,
     REF: "v1.2.3",
     DEPLOY_PATH: join(dir, "vps"),
     COMMANDS: commands,
+    IMAGE: image,
+    ACTION: action,
+    RELEASE_SCRIPT: join(dir, "release stub.sh"),
     HEALTH_COMMAND: health,
     REGISTRY_LOGIN: registryLogin,
     REGISTRY_USER: "bob",
@@ -64,6 +76,14 @@ const dockerLog = join(dir, "docker.log");
 writeFileSync(
   join(dir, "bin", "docker"),
   `#!/bin/sh\necho "docker $*" | tee -a ${dockerLog}; cat >/dev/null\n`,
+  { mode: 0o755 },
+);
+
+// Stands in for nexus-infra's scripts/release.sh: logs its arguments and where it ran.
+const releaseLog = join(dir, "release.log");
+writeFileSync(
+  join(dir, "release stub.sh"),
+  `#!/bin/sh\necho "release $* in $(basename "$PWD")" >> ${releaseLog}\n`,
   { mode: 0o755 },
 );
 
@@ -119,6 +139,27 @@ check(
     !execFileSync("ls", [join(dir, "vps")])
       .toString()
       .includes("pwned"),
+  r,
+);
+
+const digest = `ghcr.io/janikgeist/nexus-todos@sha256:${"a".repeat(64)}`;
+r = deploy("image", { image: digest, health: "false" });
+check(
+  "image mode hands tag and digest to the release script and logs in to the registry",
+  r.status === 0 &&
+    readFileSync(releaseLog, "utf8").includes(
+      `release deploy v1.2.3 ${digest} in vps`,
+    ) &&
+    readFileSync(dockerLog, "utf8").split("docker login").length === 3,
+  r,
+);
+
+r = deploy("rollback", { action: "rollback" });
+check(
+  "rollback runs the release script's rollback, logged in to the registry",
+  r.status === 0 &&
+    readFileSync(releaseLog, "utf8").includes("release rollback in vps") &&
+    readFileSync(dockerLog, "utf8").split("docker login").length === 4,
   r,
 );
 

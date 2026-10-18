@@ -4,23 +4,43 @@
 # shell as a validated variable, never interpolated into the script, and deploys
 # of one repo are serialised without queueing pull request runs behind them.
 #
-# The remote script runs in VPS_DEPLOY_PATH after the tag is checked out, with
-# $REF set to the tag; `commands` comes from the calling repo's own workflow file.
+# Two modes:
+# - `image` (TKT-139): the digest built by image.yml. The VPS builds nothing; it
+#   runs nexus-infra's scripts/release.sh, which checks out the tag, pulls the
+#   digest, migrates, swaps, smoke-tests and rolls back by itself on failure.
+#   The service describes itself in its release.conf. `action: rollback` (from a
+#   workflow_dispatch in the service repo) runs `release.sh rollback` instead:
+#   back to the previous release, kept on the VPS, so no build and no new image.
+# - `commands` (before TKT-139): the remote script runs in VPS_DEPLOY_PATH after
+#   the tag is checked out, with $REF set to the tag; `commands` comes from the
+#   calling repo's own workflow file.
 name: Deploy
 
 on:
   workflow_call:
     inputs:
-      commands:
-        description: Remote shell commands that build and start the release ($REF is the tag)
+      action:
+        description: deploy, or rollback to the previous release (image mode only)
         type: string
-        required: true
+        default: deploy
+      image:
+        description: Image by digest to release (<image>@sha256:…, from image.yml); replaces commands
+        type: string
+        default: ""
+      release-script:
+        description: nexus-infra's release script, relative to VPS_DEPLOY_PATH (image mode)
+        type: string
+        default: ../nexus-infra/scripts/release.sh
+      commands:
+        description: Remote shell commands that build and start the release ($REF is the tag); without image
+        type: string
+        default: ""
       health-command:
         description: Optional command that succeeds once the service is healthy (retried for 60 s)
         type: string
         default: ""
       registry-login:
-        description: Log the VPS into ghcr.io with this run's token for the duration of the deploy
+        description: Log the VPS into ghcr.io with this run's token for the duration of the deploy (always on with image or rollback)
         type: boolean
         default: false
     secrets:
@@ -49,12 +69,30 @@ jobs:
       group: deploy-${{ github.repository }}
       cancel-in-progress: false
     steps:
-      - name: Check the tag
+      - name: Check the tag and inputs
         env:
           REF: ${{ github.ref_name }}
+          IMAGE: ${{ inputs.image }}
+          COMMANDS: ${{ inputs.commands }}
+          ACTION: ${{ inputs.action }}
         run: |
+          if [[ "${ACTION}" == "rollback" ]]; then
+            exit 0
+          fi
+          if [[ "${ACTION}" != "deploy" ]]; then
+            echo "::error::action must be deploy or rollback, not '${ACTION}'"
+            exit 1
+          fi
           if [[ "${GITHUB_REF_TYPE}" != "tag" || ! "${REF}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Deploys run only for tags like v1.2.3, not '${REF}'"
+            exit 1
+          fi
+          if [[ ( -n "${IMAGE}" && -n "${COMMANDS}" ) || ( -z "${IMAGE}" && -z "${COMMANDS}" ) ]]; then
+            echo "::error::Pass exactly one of image and commands"
+            exit 1
+          fi
+          if [[ -n "${IMAGE}" && ! "${IMAGE}" =~ ^[a-z0-9./_-]+@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::image must be <image>@sha256:<digest>, not '${IMAGE}'"
             exit 1
           fi
 
@@ -73,6 +111,9 @@ jobs:
         env:
           REF: ${{ github.ref_name }}
           DEPLOY_PATH: ${{ secrets.VPS_DEPLOY_PATH }}
+          IMAGE: ${{ inputs.image }}
+          RELEASE_SCRIPT: ${{ inputs.release-script }}
+          ACTION: ${{ inputs.action }}
           COMMANDS: ${{ inputs.commands }}
           HEALTH_COMMAND: ${{ inputs.health-command }}
           REGISTRY_LOGIN: ${{ inputs.registry-login }}
@@ -91,14 +132,23 @@ jobs:
             echo 'set -euo pipefail'
             printf 'REF=%q\n' "${REF}"
             printf 'cd %q\n' "${DEPLOY_PATH}"
-            echo 'git fetch --tags origin'
-            echo 'git checkout "refs/tags/${REF}"'
-            if [[ "${REGISTRY_LOGIN}" == "true" ]]; then
+            # The release script checks the tag out itself (and back on a rollback).
+            if [[ -z "${IMAGE}" && "${ACTION}" != "rollback" ]]; then
+              echo 'git fetch --tags origin'
+              echo 'git checkout "refs/tags/${REF}"'
+            fi
+            if [[ "${REGISTRY_LOGIN}" == "true" || -n "${IMAGE}" || "${ACTION}" == "rollback" ]]; then
               echo "trap 'docker logout ghcr.io >/dev/null' EXIT"
               printf 'printf %%s %q | docker login ghcr.io -u %q --password-stdin\n' "${REGISTRY_TOKEN}" "${REGISTRY_USER}"
             fi
-            printf '%s\n' "${COMMANDS}"
-            if [[ -n "${HEALTH_COMMAND}" ]]; then
+            if [[ "${ACTION}" == "rollback" ]]; then
+              printf '%q rollback\n' "${RELEASE_SCRIPT}"
+            elif [[ -n "${IMAGE}" ]]; then
+              printf '%q deploy "${REF}" %q\n' "${RELEASE_SCRIPT}" "${IMAGE}"
+            else
+              printf '%s\n' "${COMMANDS}"
+            fi
+            if [[ -n "${HEALTH_COMMAND}" && -z "${IMAGE}" && "${ACTION}" != "rollback" ]]; then
               echo 'echo "Verifying service health..."'
               echo 'for i in $(seq 1 12); do'
               printf '  if %s >/dev/null 2>&1; then echo "Healthy (attempt $i)"; exit 0; fi\n' "${HEALTH_COMMAND}"

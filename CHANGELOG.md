@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-10-18
+
+### Added
+
+- `image.yml`: reusable job that builds a service image once in CI, pushes it to GHCR with an SPDX SBOM and SLSA provenance attached, and outputs its digest
+- `deploy.yml`: `image` mode, which releases that digest through nexus-infra's `scripts/release.sh` (no build on the VPS, migration before the swap, smoke test, automatic rollback), and `action: rollback` for a manual rollback to the previous release
+
 ## [0.17.0] - 2026-10-14
 
 ### Added
@@ -118,7 +125,8 @@ All notable changes to this project are documented here. The format is based on
 - Initial release
 - Add @janikgeist/nexus-authz package
 
-[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.14.0...v0.15.0
