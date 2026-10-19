@@ -15,7 +15,11 @@ const MIGRATIONS = "test/fixtures/prisma/migrations";
 describe("createTestDatabase", () => {
   it("applies every migration to a fresh database", async () => {
     const url = await createTestDatabase({ schema: SCHEMA });
-    expect(url).toMatch(/^mysql:\/\/root:.+@.+:\d+\/it_[a-z0-9]+$/);
+    // Its own user, not root, named like the database.
+    const [, user, database] =
+      /^mysql:\/\/(it_[a-z0-9]+):.+@.+:\d+\/(it_[a-z0-9]+)$/.exec(url) ?? [];
+    expect(user).toBeDefined();
+    expect(user).toBe(database);
     // The migrated table exists and takes a row.
     await expect(
       run(
@@ -32,6 +36,14 @@ describe("createTestDatabase", () => {
     ).resolves.toMatchObject({
       stdout: expect.stringContaining("Database schema is up to date"),
     });
+  });
+
+  it("refuses a migration that needs more than a production service user may do", async () => {
+    await expect(
+      createTestDatabase({
+        schema: "test/fixtures/prisma-view/schema.prisma",
+      }),
+    ).rejects.toThrow(/CREATE VIEW command denied/);
   });
 
   it("gives every call its own database", async () => {
@@ -77,15 +89,37 @@ describe("createTestBroker", () => {
     await expect(probe.next()).resolves.toEqual({
       routingKey: "todos.todo.created",
       userId: "todos",
-      messageId: expect.any(String),
+      // An envelope's id becomes its message_id.
+      messageId: "e-1",
       body: { id: "e-1" },
     });
+  });
+
+  it("takes an explicit message_id over the envelope's id", async () => {
+    const probe = await broker.probe("nexus.events", "todos.todo.updated");
+    await broker.publishAs(
+      "todos",
+      "nexus.events",
+      "todos.todo.updated",
+      { id: "e-2" },
+      { messageId: "m-2" },
+    );
+    await expect(probe.next()).resolves.toMatchObject({ messageId: "m-2" });
   });
 
   it("refuses an event outside the service's own namespace, as in prod", async () => {
     await expect(
       broker.publishAs("todos", "nexus.events", "files.file.deleted", {}),
-    ).rejects.toThrow(/ACCESS_REFUSED|403|closed/i);
+    ).rejects.toThrow(/ACCESS_REFUSED.*files\.file\.deleted/);
+  });
+
+  it("lets a service dead-letter only into its own namespace", async () => {
+    await expect(
+      broker.publishAs("todos", "nexus.dlx", "todos.cleanup", {}),
+    ).resolves.toBeUndefined();
+    await expect(
+      broker.publishAs("todos", "nexus.dlx", "files.cleanup", {}),
+    ).rejects.toThrow(/ACCESS_REFUSED.*files\.cleanup/);
   });
 
   it("lets a service declare only its own queues", async () => {
@@ -117,6 +151,23 @@ describe("createTestBroker", () => {
     await broker.publishAs("sharing", "nexus.commands", "todos.count", {});
     await broker.publishAs("sharing", "nexus.commands", "todos.count", {});
     await expect(broker.messageCount("todos.it-count")).resolves.toBe(2);
+  });
+
+  it("rejects messageCount for a queue nobody declared yet", async () => {
+    await expect(broker.messageCount("todos.not-declared")).rejects.toThrow(
+      /NOT_FOUND/,
+    );
+  });
+
+  it("fails next() when nothing arrives in time", async () => {
+    const probe = await broker.probe("nexus.events", "todos.never");
+    await expect(probe.next(200)).rejects.toThrow(/no message .* 200 ms/);
+  });
+
+  it("fails expectNone() when a message did arrive", async () => {
+    const probe = await broker.probe("nexus.events", "todos.todo.deleted");
+    await broker.publishAs("todos", "nexus.events", "todos.todo.deleted", {});
+    await expect(probe.expectNone()).rejects.toThrow(/todos\.todo\.deleted/);
   });
 
   it("keeps each broker's queues to itself", async () => {
