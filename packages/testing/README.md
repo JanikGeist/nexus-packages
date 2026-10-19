@@ -5,7 +5,8 @@ same images nexus-infra runs in production, started with [Testcontainers](https:
 Needs a Docker daemon (CI runners and the local dev machine; not cloud sessions).
 
 - One MySQL and one RabbitMQ container per jest run (global setup), stopped at the end.
-- `createTestDatabase()`: a fresh database per test file, migrated with `prisma migrate deploy`.
+- `createTestDatabase()`: a fresh database per test file with its own user holding exactly the production
+  privileges of a service user (nexus-infra `mysql/grants.sh`), migrated as that user with `prisma migrate deploy`.
 - `openApiOperations(document)`: every `"<METHOD> <path>"` of an OpenAPI document, for test matrices that must cover every route.
 - `migrationDrift()`: what `schema.prisma` has that the migrations don't (`""` when they match).
 - `createTestBroker()`: an isolated vhost per test file with nexus-infra's exchanges (`nexus.events`,

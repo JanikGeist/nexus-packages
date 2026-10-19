@@ -1,6 +1,13 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { ENV, MYSQL_UTILITY_DATABASE, requireEnv, uniqueName } from "./infra";
+import {
+  ENV,
+  MYSQL_UTILITY_DATABASE,
+  requireEnv,
+  SERVICE_DB_PASSWORD,
+  SERVICE_DB_PRIVILEGES,
+  uniqueName,
+} from "./infra";
 
 const run = promisify(execFile);
 
@@ -39,8 +46,8 @@ function databaseUrl(name: string): string {
   return `${requireEnv(ENV.mysql)}/${name}`;
 }
 
-/** `migrate diff` needs its shadow database to exist already. */
-async function createEmptyDatabase(name: string): Promise<string> {
+/** Runs SQL as root through the utility database (`--stdin`). */
+async function rootSql(statements: string): Promise<void> {
   const pending = run(process.execPath, [
     prismaCli(),
     "db",
@@ -49,21 +56,37 @@ async function createEmptyDatabase(name: string): Promise<string> {
     databaseUrl(MYSQL_UTILITY_DATABASE),
     "--stdin",
   ]);
-  pending.child.stdin?.end(`CREATE DATABASE \`${name}\`;`);
+  pending.child.stdin?.end(statements);
   await pending;
+}
+
+/** `migrate diff` needs its shadow database to exist already. */
+async function createEmptyDatabase(name: string): Promise<string> {
+  await rootSql(`CREATE DATABASE \`${name}\`;`);
   return databaseUrl(name);
 }
 
 /**
- * Creates a fresh database, applies every migration with `prisma migrate
- * deploy` (exactly what a release runs) and returns its URL. Set it as
- * `DATABASE_URL` before the testing module is compiled.
+ * Creates a fresh database with its own user that holds exactly the
+ * privileges a service's user has in production, applies every migration with
+ * `prisma migrate deploy` as that user (what a release runs) and returns the
+ * user's URL. Set it as `DATABASE_URL` before the testing module is compiled.
+ * A migration that needs more (a view, trigger, routine, temporary table,
+ * `LOCK TABLES`) fails here as it would in the release.
  */
 export async function createTestDatabase(
   paths: PrismaPaths = {},
 ): Promise<string> {
-  const url = databaseUrl(uniqueName("it"));
-  // migrate deploy creates the database when it doesn't exist.
+  // Database and user share the name; uniqueName stays under MySQL's
+  // 32-character user name limit.
+  const name = uniqueName("it");
+  await rootSql(
+    `CREATE DATABASE \`${name}\`;\n` +
+      `CREATE USER '${name}'@'%' IDENTIFIED BY '${SERVICE_DB_PASSWORD}';\n` +
+      `GRANT ${SERVICE_DB_PRIVILEGES} ON \`${name}\`.* TO '${name}'@'%';`,
+  );
+  const mysql = new URL(requireEnv(ENV.mysql));
+  const url = `mysql://${name}:${SERVICE_DB_PASSWORD}@${mysql.host}/${name}`;
   await prisma(
     ["migrate", "deploy", "--schema", paths.schema ?? "prisma/schema.prisma"],
     url,

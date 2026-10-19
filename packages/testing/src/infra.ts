@@ -15,6 +15,14 @@ export const MYSQL_ROOT_PASSWORD = "test";
  * `mysql` system database, so `CREATE DATABASE` goes through this one.
  */
 export const MYSQL_UTILITY_DATABASE = "nexus_it";
+/**
+ * What each service's MySQL user may do on its own schema in production
+ * (nexus-infra mysql/grants.sh); migrations and tests run with exactly this.
+ * Keep it in step with grants.sh.
+ */
+export const SERVICE_DB_PRIVILEGES =
+  "SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES";
+export const SERVICE_DB_PASSWORD = "test";
 export const BROKER_ADMIN = { user: "admin", password: "test" } as const;
 /** Every service's broker user has this password in the test broker. */
 export const BROKER_SERVICE_PASSWORD = "test";
