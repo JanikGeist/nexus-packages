@@ -14,18 +14,26 @@ describe("resolveMessagingOptions", () => {
       source: "nexus-todos",
       url: URL,
       prefetch: 10,
+      concurrency: 2,
     });
   });
 
   it("prefers explicit options over the environment", () => {
     const resolved = resolveMessagingOptions(
-      { serviceName: "todos", url: URL, source: "todo-svc", prefetch: 1 },
+      {
+        serviceName: "todos",
+        url: URL,
+        source: "todo-svc",
+        prefetch: 1,
+        concurrency: 4,
+      },
       { AMQP_URL: "amqp://other:x@h/nexus" },
     );
     expect(resolved).toMatchObject({
       url: URL,
       source: "todo-svc",
       prefetch: 1,
+      concurrency: 4,
     });
   });
 
@@ -41,7 +49,10 @@ describe("resolveMessagingOptions", () => {
   it("lists every problem at once", () => {
     let error: unknown;
     try {
-      resolveMessagingOptions({ serviceName: "Todos!", prefetch: 0 }, {});
+      resolveMessagingOptions(
+        { serviceName: "Todos!", prefetch: 0, concurrency: 0 },
+        {},
+      );
     } catch (err) {
       error = err;
     }
@@ -50,6 +61,7 @@ describe("resolveMessagingOptions", () => {
     expect(text).toContain("serviceName");
     expect(text).toContain("AMQP_URL is not set");
     expect(text).toContain("prefetch");
+    expect(text).toContain("concurrency");
   });
 
   it("rejects a url that is not amqp", () => {

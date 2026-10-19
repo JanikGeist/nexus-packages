@@ -85,8 +85,15 @@ describe("MessageConsumers", () => {
       data: { userId: "u1" },
       caller: "files",
       previousDeliveries: 2,
+      tx: store?.tx,
+      afterCommit: expect.any(Function),
     });
-    expect(store?.record).toHaveBeenCalledWith(env.id, QUEUE);
+    expect(store?.once).toHaveBeenCalledWith(
+      env.id,
+      QUEUE,
+      expect.any(Function),
+    );
+    expect(store?.processed.has(`${QUEUE}:${env.id}`)).toBe(true);
     expect(raw.ack).toHaveBeenCalledWith(msg);
   });
 
@@ -109,7 +116,94 @@ describe("MessageConsumers", () => {
     await deliver(msg);
 
     expect(raw.nack).toHaveBeenCalledWith(msg, false, true);
-    expect(store?.record).not.toHaveBeenCalled();
+    expect(store?.processed.size).toBe(0);
+  });
+
+  it("runs after-commit steps once the message is handled and acked", async () => {
+    const { deliver, handle, raw } = await setup();
+    const steps: string[] = [];
+    raw.ack.mockImplementation(() => steps.push("ack"));
+    handle.mockImplementation(async ({ afterCommit }) => {
+      afterCommit(() => steps.push("first"));
+      afterCommit(async () => {
+        throw new Error("stream gone");
+      });
+      afterCommit(() => steps.push("third"));
+      steps.push("handled");
+    });
+    const error = jest.spyOn(Logger.prototype, "error").mockImplementation();
+
+    await deliver(delivery(envelope({})));
+
+    expect(steps).toEqual(["handled", "ack", "first", "third"]);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining("after-commit step"),
+    );
+    error.mockRestore();
+  });
+
+  it("skips after-commit steps when the handler fails", async () => {
+    const { deliver, handle } = await setup();
+    const step = jest.fn();
+    handle.mockImplementation(async ({ afterCommit }) => {
+      afterCommit(step);
+      throw new Error("db down");
+    });
+
+    await deliver(delivery(envelope({})));
+
+    expect(step).not.toHaveBeenCalled();
+  });
+
+  it("parks a message whose envelope type is not the routing key it came by", async () => {
+    const { deliver, handle, raw } = await setup();
+    const msg = delivery(
+      envelope({}, { type: "user.user.deleted" }),
+      {},
+      "notifications.send",
+    );
+
+    await deliver(msg);
+
+    expect(handle).not.toHaveBeenCalled();
+    expect(raw.nack).toHaveBeenCalledWith(msg, false, false);
+  });
+
+  it("handles at most `concurrency` messages at a time across queues", async () => {
+    const { broker, consumers, handle, raw } = await setup();
+    const other = jest.fn().mockResolvedValue(undefined);
+    await consumers.register({
+      purpose: "other",
+      bindings: [],
+      handle: other,
+    });
+    const releases: Array<() => void> = [];
+    const blocking = () =>
+      new Promise<void>((resolve) => releases.push(resolve));
+    handle.mockImplementation(blocking);
+    other.mockImplementation(blocking);
+
+    const ids = ["a", "b", "c"].map(
+      (c) => `${c.repeat(8)}-1111-4111-8111-111111111111`,
+    );
+    broker.raw.consumers.get(QUEUE)?.(delivery(envelope({}, { id: ids[0] })));
+    broker.raw.consumers.get(QUEUE)?.(delivery(envelope({}, { id: ids[1] })));
+    broker.raw.consumers.get("todos.other")?.(
+      delivery(envelope({}, { id: ids[2] })),
+    );
+    await tick();
+    await tick();
+    expect(handle.mock.calls.length + other.mock.calls.length).toBe(2);
+
+    releases.shift()?.();
+    await tick();
+    await tick();
+    await tick();
+    expect(handle.mock.calls.length + other.mock.calls.length).toBe(3);
+    releases.forEach((release) => release());
+    await tick();
+    await tick();
+    expect(raw.ack).toHaveBeenCalledTimes(3);
   });
 
   it("counts deliveries the way RabbitMQ 4 does: the first plus 5 retries", async () => {

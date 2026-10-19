@@ -1,4 +1,4 @@
-import { AmqpConnection } from "../src/amqp-connection";
+import { AmqpConnection, PublishRejectedError } from "../src/amqp-connection";
 import { MessagePublisher } from "../src/message-publisher";
 import { OPTIONS, fakeBroker } from "./helpers";
 
@@ -31,6 +31,7 @@ describe("MessagePublisher", () => {
       type: "todos.todo.completed",
       contentType: "application/json",
       persistent: true,
+      mandatory: false,
       correlationId: "corr-1",
     });
     expect(props.timestamp).toBe(
@@ -58,6 +59,44 @@ describe("MessagePublisher", () => {
       "nexus.commands",
       "notifications.send",
     ]);
+    expect(publish.mock.calls[0][3]).toMatchObject({ mandatory: true });
+  });
+
+  it("rejects a command the broker returns as unroutable", async () => {
+    const { broker, publisher, publish } = setup();
+    publish.mockImplementationOnce(
+      async (
+        _e: string,
+        key: string,
+        _b: Buffer,
+        props: { messageId: string },
+      ) => {
+        // RabbitMQ returns the message before it confirms it.
+        broker.raw.emit("return", {
+          fields: { routingKey: key },
+          properties: { messageId: props.messageId },
+        });
+        return true;
+      },
+    );
+
+    const sent = publisher.sendCommand("nobody.listens", {});
+
+    await expect(sent).rejects.toBeInstanceOf(PublishRejectedError);
+    await expect(sent).rejects.toMatchObject({ reason: "unroutable" });
+    // The next command is not affected by the earlier return.
+    await expect(
+      publisher.sendCommand("notifications.send", {}),
+    ).resolves.toBeDefined();
+  });
+
+  it("rejects a message the broker nacks", async () => {
+    const { publisher, publish } = setup();
+    publish.mockRejectedValueOnce(new Error("message nacked"));
+
+    await expect(
+      publisher.sendCommand("notifications.send", {}),
+    ).rejects.toMatchObject({ name: "PublishRejectedError", reason: "nacked" });
   });
 
   it("fails when the broker does not confirm", async () => {
@@ -67,6 +106,10 @@ describe("MessagePublisher", () => {
     await expect(
       publisher.sendCommand("notifications.send", {}),
     ).rejects.toThrow("timeout");
+    publish.mockRejectedValueOnce(new Error("timeout"));
+    await expect(
+      publisher.sendCommand("notifications.send", {}),
+    ).rejects.not.toBeInstanceOf(PublishRejectedError);
   });
 });
 

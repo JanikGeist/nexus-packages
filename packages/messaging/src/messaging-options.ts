@@ -15,6 +15,7 @@ export const MAX_DELIVERIES = DELIVERY_LIMIT + 1;
 
 const SERVICE_NAME = /^[a-z][a-z0-9-]*$/;
 const DEFAULT_PREFETCH = 10;
+const DEFAULT_CONCURRENCY = 2;
 
 export interface MessagingModuleOptions {
   /**
@@ -29,6 +30,11 @@ export interface MessagingModuleOptions {
   url?: string;
   /** Unacknowledged deliveries per consumer channel. Defaults to 10. */
   prefetch?: number;
+  /**
+   * Messages handled at once across all consumers. Each one holds a database
+   * transaction, and so a pooled connection, while it runs. Defaults to 2.
+   */
+  concurrency?: number;
 }
 
 export interface ResolvedMessagingOptions {
@@ -36,6 +42,7 @@ export interface ResolvedMessagingOptions {
   source: string;
   url: string;
   prefetch: number;
+  concurrency: number;
 }
 
 export class MessagingConfigError extends Error {
@@ -56,6 +63,7 @@ export function resolveMessagingOptions(
   const serviceName = options.serviceName.trim();
   const url = (options.url ?? env["AMQP_URL"] ?? "").trim();
   const prefetch = options.prefetch ?? DEFAULT_PREFETCH;
+  const concurrency = options.concurrency ?? DEFAULT_CONCURRENCY;
 
   const problems: string[] = [];
   if (!SERVICE_NAME.test(serviceName)) {
@@ -78,6 +86,9 @@ export function resolveMessagingOptions(
   if (!Number.isInteger(prefetch) || prefetch < 1) {
     problems.push("prefetch must be a positive integer");
   }
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    problems.push("concurrency must be a positive integer");
+  }
   if (problems.length > 0) {
     throw new MessagingConfigError(problems);
   }
@@ -87,6 +98,7 @@ export function resolveMessagingOptions(
     source: options.source ?? `nexus-${serviceName}`,
     url,
     prefetch,
+    concurrency,
   };
 }
 
