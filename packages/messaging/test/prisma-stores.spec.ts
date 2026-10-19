@@ -72,7 +72,10 @@ describe("prismaOutboxStore", () => {
     ];
     const sql = strings.join("?").replace(/\s+/g, " ");
     expect(sql).toContain("WHERE sent_at IS NULL AND attempts < ?");
-    expect(sql).toContain("INTERVAL POW(?, attempts) SECOND");
+    // Backs off from the last attempt, not from creation.
+    expect(sql).toContain(
+      "AND (last_attempt_at IS NULL OR last_attempt_at <= DATE_SUB(?, INTERVAL POW(?, attempts) SECOND))",
+    );
     expect(sql).toContain("LIMIT ? FOR UPDATE SKIP LOCKED");
     expect(values).toEqual([5, expect.any(Date), 4, 50]);
   });
@@ -127,6 +130,7 @@ describe("prismaOutboxStore", () => {
     });
     const failed = inTx.update.mock.calls[1][0];
     expect(failed.data.attempts).toEqual({ increment: 1 });
+    expect(failed.data.lastAttemptAt).toBeInstanceOf(Date);
     expect(failed.data.lastError).toHaveLength(1000);
     expect(attempts).toBe(3);
   });

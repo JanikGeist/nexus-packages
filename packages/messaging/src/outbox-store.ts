@@ -68,7 +68,11 @@ export interface PrismaOutboxDelegate {
     where: { id: string };
     data:
       | { sentAt: Date; lastError: null }
-      | { attempts: { increment: number }; lastError: string };
+      | {
+          attempts: { increment: number };
+          lastError: string;
+          lastAttemptAt: Date;
+        };
   }): Promise<{ attempts: number }>;
   deleteMany(args: {
     where: { sentAt: { lt: Date } };
@@ -100,9 +104,11 @@ export interface PrismaOutboxClient<Tx extends PrismaOutboxTransaction> {
 const MAX_ERROR_LENGTH = 1000;
 
 /**
- * A failed record is retried `RETRY_BASE_SECONDS ^ attempts` seconds after it
- * was created: 4 s, 16 s, 64 s, 256 s, so five attempts span about 5 minutes,
- * enough for a consumer's queue to appear while its service deploys.
+ * A failed record is retried `RETRY_BASE_SECONDS ^ attempts` seconds after its
+ * last attempt: 4 s, 16 s, 64 s, 256 s, so five attempts span about 6 minutes,
+ * enough for a consumer's queue to appear while its service deploys. Counted
+ * from the attempt, not from creation, so a backlog that piled up during an
+ * outage gets the same grace as a fresh message.
  */
 const RETRY_BASE_SECONDS = 4;
 
@@ -142,8 +148,8 @@ export function prismaOutboxStore<Tx extends PrismaOutboxTransaction>(
             SELECT id FROM outbox_messages
             WHERE sent_at IS NULL
               AND attempts < ${maxAttempts}
-              AND (attempts = 0
-                OR created_at <= DATE_SUB(${now}, INTERVAL POW(${RETRY_BASE_SECONDS}, attempts) SECOND))
+              AND (last_attempt_at IS NULL
+                OR last_attempt_at <= DATE_SUB(${now}, INTERVAL POW(${RETRY_BASE_SECONDS}, attempts) SECOND))
             ORDER BY created_at, id
             LIMIT ${limit}
             FOR UPDATE SKIP LOCKED`;
@@ -171,6 +177,7 @@ export function prismaOutboxStore<Tx extends PrismaOutboxTransaction>(
                 data: {
                   attempts: { increment: 1 },
                   lastError: error.slice(0, MAX_ERROR_LENGTH),
+                  lastAttemptAt: new Date(),
                 },
               });
               return row.attempts;
