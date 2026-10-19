@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.19.1] - 2026-10-19
+
 ### Fixed
 
 - nexus-testing 0.1.1: test files running in parallel no longer fail on `user_already_exists` when they create the same broker user at once
@@ -136,7 +138,8 @@ All notable changes to this project are documented here. The format is based on
 - Initial release
 - Add @janikgeist/nexus-authz package
 
-[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.19.1...HEAD
+[0.19.1]: https://github.com/JanikGeist/nexus-packages/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.16.0...v0.17.0
