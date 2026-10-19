@@ -44,6 +44,12 @@ export interface ReceivedMessage<T, Tx = unknown> {
    * message is redelivered.
    */
   tx: Tx;
+  /**
+   * Runs `fn` once the transaction has committed and the message is acked,
+   * e.g. to tell open streams about what the handler changed. Never runs if
+   * the handler fails; an error in `fn` is logged and changes nothing.
+   */
+  afterCommit(fn: () => void | Promise<void>): void;
 }
 
 export interface ConsumerDefinition<T, Tx = unknown> {
@@ -186,16 +192,29 @@ export class MessageConsumers
           : new PoisonMessageError(`invalid data: ${message(err)}`);
       }
       const received = envelope as MessageEnvelope<T>;
-      await store.once(envelope.id, queue, (tx) =>
-        definition.handle({
+      const committed: Array<() => void | Promise<void>> = [];
+      await store.once(envelope.id, queue, (tx) => {
+        // A retried transaction starts over: only its own callbacks count.
+        committed.length = 0;
+        return definition.handle({
           envelope: received,
           data,
           caller,
           previousDeliveries: deliveryCount(msg),
           tx,
-        }),
-      );
+          afterCommit: (fn) => committed.push(fn),
+        });
+      });
       this.settle(() => channel.ack(msg));
+      for (const fn of committed) {
+        try {
+          await fn();
+        } catch (err) {
+          this.logger.error(
+            `${queue}: after-commit step for ${envelope.id} failed: ${message(err)}`,
+          );
+        }
+      }
     } catch (err) {
       const id = envelope?.id ?? messageId ?? "?";
       if (err instanceof PoisonMessageError) {

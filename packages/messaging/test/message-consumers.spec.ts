@@ -86,6 +86,7 @@ describe("MessageConsumers", () => {
       caller: "files",
       previousDeliveries: 2,
       tx: store?.tx,
+      afterCommit: expect.any(Function),
     });
     expect(store?.once).toHaveBeenCalledWith(
       env.id,
@@ -116,6 +117,42 @@ describe("MessageConsumers", () => {
 
     expect(raw.nack).toHaveBeenCalledWith(msg, false, true);
     expect(store?.processed.size).toBe(0);
+  });
+
+  it("runs after-commit steps once the message is handled and acked", async () => {
+    const { deliver, handle, raw } = await setup();
+    const steps: string[] = [];
+    raw.ack.mockImplementation(() => steps.push("ack"));
+    handle.mockImplementation(async ({ afterCommit }) => {
+      afterCommit(() => steps.push("first"));
+      afterCommit(async () => {
+        throw new Error("stream gone");
+      });
+      afterCommit(() => steps.push("third"));
+      steps.push("handled");
+    });
+    const error = jest.spyOn(Logger.prototype, "error").mockImplementation();
+
+    await deliver(delivery(envelope({})));
+
+    expect(steps).toEqual(["handled", "ack", "first", "third"]);
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining("after-commit step"),
+    );
+    error.mockRestore();
+  });
+
+  it("skips after-commit steps when the handler fails", async () => {
+    const { deliver, handle } = await setup();
+    const step = jest.fn();
+    handle.mockImplementation(async ({ afterCommit }) => {
+      afterCommit(step);
+      throw new Error("db down");
+    });
+
+    await deliver(delivery(envelope({})));
+
+    expect(step).not.toHaveBeenCalled();
   });
 
   it("parks a message whose envelope type is not the routing key it came by", async () => {
