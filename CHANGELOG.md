@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-10-19
+
+### Added
+
+- nexus-testing 0.1.0: integration test harness for the services, with MySQL and RabbitMQ (the production images) in Testcontainers, a migrated database per test file, a migration drift check, `openApiOperations` for route-complete test matrices, and an isolated broker vhost per test file whose users have the production permissions
+- `node-service.yml`: `integration` input, which runs `npm run test:integration` in its own job
+
 ## [0.18.0] - 2026-10-18
 
 ### Added
@@ -125,7 +132,8 @@ All notable changes to this project are documented here. The format is based on
 - Initial release
 - Add @janikgeist/nexus-authz package
 
-[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.15.0...v0.16.0
