@@ -10,13 +10,14 @@ All notable changes to this project are documented here. The format is based on
 
 - nexus-messaging 0.2.0, **Breaking:** every consumer handles a message in one database transaction that first records it as handled, passed to the handler as `tx`; a redelivered message is handled once. `IdempotencyStore` is now `once(messageId, consumer, work)`, and `prismaIdempotencyStore` / `prismaOutboxStore` take the Prisma client instead of a model delegate
 - nexus-messaging 0.2.0: at most `concurrency` messages (default 2) are handled at a time per service, since each holds a database connection
-- nexus-messaging 0.2.0: the outbox relay no longer stops at a message the broker refuses: it counts the attempt, moves on, retries with a growing delay and parks the message after 5 attempts. A broker outage stops the pass without counting, so it parks nothing
+- nexus-messaging 0.2.0: the outbox relay no longer stops at a message the broker refuses: it counts the attempt, moves on, retries with a growing delay after each attempt and parks the message after 5 attempts. A broker outage stops the pass without counting, so it parks nothing. **Breaking:** `outbox_messages` needs a nullable `last_attempt_at` column (see the README)
 - nexus-messaging 0.2.0: the outbox relay locks the rows it publishes with `FOR UPDATE SKIP LOCKED`, so two instances never publish the same message
 
 ### Added
 
 - nexus-messaging 0.2.0: commands are published `mandatory`; one that no queue is bound for, or that the broker nacks, fails with `PublishRejectedError`
 - nexus-messaging 0.2.0: a consumer parks a message whose envelope `type` doesn't match the routing key it came by
+- nexus-messaging 0.2.0: `afterCommit(fn)` on a received message, for work that must only happen once the handler's writes are committed
 
 ## [0.19.1] - 2026-10-19
 

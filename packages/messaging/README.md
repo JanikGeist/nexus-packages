@@ -47,6 +47,7 @@ consumer can trust it as the caller, the way it trusts the JWT `caller` claim.
      payload    Json
      attempts   Int       @default(0)
      lastError  String?   @map("last_error") @db.VarChar(1000)
+     lastAttemptAt DateTime? @map("last_attempt_at")
      createdAt  DateTime  @default(now()) @map("created_at")
      sentAt     DateTime? @map("sent_at")
 
@@ -66,7 +67,8 @@ consumer can trust it as the caller, the way it trusts the JWT `caller` claim.
    ```
 
    The relay claims outbox rows with a raw query, so the table and column names
-   above (`outbox_messages`, `sent_at`, `attempts`, `created_at`) are required.
+   above (`outbox_messages`, `sent_at`, `attempts`, `last_attempt_at`,
+   `created_at`) are required.
 
 4. Register the module once, in the root module:
 
@@ -139,10 +141,11 @@ How the relay deals with failures:
   nothing is counted, so an outage never parks a message. The next tick retries.
 - The broker refuses a message (`PublishRejectedError`): its `attempts` go up, the
   pass moves on to the next message, and it is retried 4 s, 16 s, 64 s and 256 s
-  after it was created. After 5 attempts it is **parked**: kept in the table with
+  after its last attempt. After 5 attempts it is **parked**: kept in the table with
   its `last_error`, never sent again, and logged as
   `outbox: parked <routing key> <id> after 5 attempts`. Fix the cause (e.g. the
-  consumer's queue), then `UPDATE outbox_messages SET attempts = 0 WHERE id = …`
+  consumer's queue), then
+  `UPDATE outbox_messages SET attempts = 0, last_attempt_at = NULL WHERE id = …`
   sends it again.
 - Each pass locks the rows it publishes (`FOR UPDATE SKIP LOCKED`, READ
   COMMITTED), so a second instance's relay skips them instead of sending them
@@ -189,7 +192,9 @@ export class FileCleanup implements OnModuleInit {
   writes and the record commit together, so a redelivered message is handled
   once, and a failed handler leaves nothing behind. A duplicate is acked without
   running the handler. Effects outside the database (an HTTP call, a push) are
-  still at least once. The transaction may run 30 s.
+  still at least once. The transaction may run 30 s. Anything that should only
+  happen once the writes are visible (telling open streams, say) goes in
+  `afterCommit(fn)`: it runs after the commit and the ack, never on failure.
 - Each such transaction holds a pooled database connection, so at most
   `concurrency` messages (default 2) are handled at a time across all of the
   service's consumers; the others wait unacknowledged.
