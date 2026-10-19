@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-10-19
+
 ### Changed
 
 - nexus-messaging 0.2.0, **Breaking:** every consumer handles a message in one database transaction that first records it as handled, passed to the handler as `tx`; a redelivered message is handled once. `IdempotencyStore` is now `once(messageId, consumer, work)`, and `prismaIdempotencyStore` / `prismaOutboxStore` take the Prisma client instead of a model delegate
@@ -151,7 +153,8 @@ All notable changes to this project are documented here. The format is based on
 - Initial release
 - Add @janikgeist/nexus-authz package
 
-[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.19.1...HEAD
+[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/JanikGeist/nexus-packages/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.17.0...v0.18.0
