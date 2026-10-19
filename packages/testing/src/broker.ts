@@ -128,11 +128,14 @@ export async function createTestBroker(): Promise<TestBroker> {
   async function ensureUser(service: string): Promise<void> {
     if (users.has(service)) return;
     const user = encodeURIComponent(service);
-    // Users are broker-wide; every file sets the same password, so this is
-    // idempotent across parallel files.
+    // Users are broker-wide and every file sets the same password. Two files
+    // creating the same user at once make RabbitMQ answer the slower one with
+    // 400 user_already_exists: the user is there, as wanted.
     await api("PUT", `/users/${user}`, {
       password: BROKER_SERVICE_PASSWORD,
       tags: "",
+    }).catch((error: Error) => {
+      if (!error.message.includes("user_already_exists")) throw error;
     });
     // Mirrors nexus-infra rabbitmq/entrypoint.sh: own queues only, the
     // shared exchanges, events and dead letters in its own namespace.
