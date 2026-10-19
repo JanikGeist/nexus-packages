@@ -170,6 +170,22 @@ describe("createTestBroker", () => {
     await expect(probe.expectNone()).rejects.toThrow(/todos\.todo\.deleted/);
   });
 
+  it("creates the same service user from many test files at once", async () => {
+    // Parallel jest workers race on the broker-wide user.
+    const service = `racer${Date.now().toString(36)}`;
+    const brokers = await Promise.all(
+      Array.from({ length: 12 }, () => createTestBroker()),
+    );
+    try {
+      const urls = await Promise.all(brokers.map((b) => b.urlFor(service)));
+      expect(new Set(urls).size).toBe(12);
+      const connection = await amqp.connect(urls[0]!);
+      await connection.close();
+    } finally {
+      await Promise.all(brokers.map((b) => b.close()));
+    }
+  });
+
   it("keeps each broker's queues to itself", async () => {
     const other = await createTestBroker();
     try {

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- nexus-testing 0.1.1: test files running in parallel no longer fail on `user_already_exists` when they create the same broker user at once
+
 ## [0.19.0] - 2026-10-19
 
 ### Added
