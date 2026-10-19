@@ -10,16 +10,32 @@ export interface OutboxRecord {
   envelope: MessageEnvelope;
 }
 
+/** Records one relay pass holds; other relays skip them until it ends. */
+export interface OutboxClaim {
+  /** Oldest first. */
+  records: OutboxRecord[];
+  markSent(id: string, sentAt: Date): Promise<void>;
+  /** Counts a failed attempt and returns the record's attempts so far. */
+  markFailed(id: string, error: string): Promise<number>;
+}
+
 /**
  * Persistence for the outbox. `add` takes the caller's transaction, so the
  * message is committed or rolled back together with the domain change.
  */
 export interface OutboxStore<Tx = unknown> {
   add(record: OutboxRecord, tx?: Tx): Promise<void>;
-  /** Unsent records, oldest first. */
-  pending(limit: number): Promise<OutboxRecord[]>;
-  markSent(id: string, sentAt: Date): Promise<void>;
-  markFailed(id: string, error: string): Promise<void>;
+  /**
+   * Claims up to `limit` unsent records that are due and have fewer than
+   * `maxAttempts` failed attempts, and runs `work` on them. Records another
+   * relay holds are skipped. The claim, and every mark made in it, ends when
+   * `work` settles: committed if it resolves, rolled back if it throws.
+   */
+  claim(
+    limit: number,
+    maxAttempts: number,
+    work: (claim: OutboxClaim) => Promise<void>,
+  ): Promise<void>;
   /** Deletes records sent before `before`. Returns how many. */
   pruneSent(before: Date): Promise<number>;
 }
@@ -38,9 +54,8 @@ export interface PrismaOutboxDelegate {
     };
   }): Promise<unknown>;
   findMany(args: {
-    where: { sentAt: null };
-    orderBy: { createdAt: "asc" };
-    take: number;
+    where: { id: { in: string[] } };
+    orderBy: Array<{ createdAt: "asc" } | { id: "asc" }>;
   }): Promise<
     Array<{
       id: string;
@@ -54,25 +69,63 @@ export interface PrismaOutboxDelegate {
     data:
       | { sentAt: Date; lastError: null }
       | { attempts: { increment: number }; lastError: string };
-  }): Promise<unknown>;
+  }): Promise<{ attempts: number }>;
   deleteMany(args: {
     where: { sentAt: { lt: Date } };
   }): Promise<{ count: number }>;
 }
 
+/** What the claim needs from a Prisma transaction client. */
+export interface PrismaOutboxTransaction {
+  outboxMessage: PrismaOutboxDelegate;
+  $queryRaw<T = unknown>(
+    query: TemplateStringsArray,
+    ...values: unknown[]
+  ): Promise<T>;
+}
+
+/** What the outbox needs from the service's `PrismaService`. */
+export interface PrismaOutboxClient<Tx extends PrismaOutboxTransaction> {
+  outboxMessage: PrismaOutboxDelegate;
+  $transaction<R>(
+    fn: (tx: Tx) => Promise<R>,
+    options?: {
+      maxWait?: number;
+      timeout?: number;
+      isolationLevel?: "ReadCommitted";
+    },
+  ): Promise<R>;
+}
+
 const MAX_ERROR_LENGTH = 1000;
 
 /**
- * An `OutboxStore` backed by an `OutboxMessage` Prisma model (see the README
- * for the model). `delegate` picks the model from the transaction client when
- * there is one, e.g. `(tx) => (tx ?? prisma).outboxMessage`.
+ * A failed record is retried `RETRY_BASE_SECONDS ^ attempts` seconds after it
+ * was created: 4 s, 16 s, 64 s, 256 s, so five attempts span about 5 minutes,
+ * enough for a consumer's queue to appear while its service deploys.
  */
-export function prismaOutboxStore<Tx>(
-  delegate: (tx?: Tx) => PrismaOutboxDelegate,
+const RETRY_BASE_SECONDS = 4;
+
+/**
+ * Long enough for a batch whose last publish waits out the publish timeout;
+ * the relay stops a batch at the first such timeout.
+ */
+const CLAIM_TIMEOUT_MS = 60_000;
+
+/**
+ * An `OutboxStore` backed by the `OutboxMessage` Prisma model (see the README
+ * for the model; the claim queries its `outbox_messages` table directly).
+ *
+ * The claim locks its rows with `FOR UPDATE SKIP LOCKED` in a READ COMMITTED
+ * transaction: a second relay skips them instead of publishing them twice, and
+ * no gap locks hold up domain transactions that enqueue meanwhile.
+ */
+export function prismaOutboxStore<Tx extends PrismaOutboxTransaction>(
+  prisma: PrismaOutboxClient<Tx>,
 ): OutboxStore<Tx> {
   return {
     async add(record, tx) {
-      await delegate(tx).create({
+      await (tx ?? prisma).outboxMessage.create({
         data: {
           id: record.id,
           exchange: record.exchange,
@@ -81,36 +134,54 @@ export function prismaOutboxStore<Tx>(
         },
       });
     },
-    async pending(limit) {
-      const rows = await delegate().findMany({
-        where: { sentAt: null },
-        orderBy: { createdAt: "asc" },
-        take: limit,
-      });
-      return rows.map((row) => ({
-        id: row.id,
-        exchange: row.exchange,
-        routingKey: row.routingKey,
-        envelope: row.payload as MessageEnvelope,
-      }));
-    },
-    async markSent(id, sentAt) {
-      await delegate().update({
-        where: { id },
-        data: { sentAt, lastError: null },
-      });
-    },
-    async markFailed(id, error) {
-      await delegate().update({
-        where: { id },
-        data: {
-          attempts: { increment: 1 },
-          lastError: error.slice(0, MAX_ERROR_LENGTH),
+    async claim(limit, maxAttempts, work) {
+      await prisma.$transaction(
+        async (tx) => {
+          const now = new Date();
+          const locked = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM outbox_messages
+            WHERE sent_at IS NULL
+              AND attempts < ${maxAttempts}
+              AND (attempts = 0
+                OR created_at <= DATE_SUB(${now}, INTERVAL POW(${RETRY_BASE_SECONDS}, attempts) SECOND))
+            ORDER BY created_at, id
+            LIMIT ${limit}
+            FOR UPDATE SKIP LOCKED`;
+          if (locked.length === 0) return;
+          const rows = await tx.outboxMessage.findMany({
+            where: { id: { in: locked.map((row) => row.id) } },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          });
+          await work({
+            records: rows.map((row) => ({
+              id: row.id,
+              exchange: row.exchange,
+              routingKey: row.routingKey,
+              envelope: row.payload as MessageEnvelope,
+            })),
+            async markSent(id, sentAt) {
+              await tx.outboxMessage.update({
+                where: { id },
+                data: { sentAt, lastError: null },
+              });
+            },
+            async markFailed(id, error) {
+              const row = await tx.outboxMessage.update({
+                where: { id },
+                data: {
+                  attempts: { increment: 1 },
+                  lastError: error.slice(0, MAX_ERROR_LENGTH),
+                },
+              });
+              return row.attempts;
+            },
+          });
         },
-      });
+        { timeout: CLAIM_TIMEOUT_MS, isolationLevel: "ReadCommitted" },
+      );
     },
     async pruneSent(before) {
-      const { count } = await delegate().deleteMany({
+      const { count } = await prisma.outboxMessage.deleteMany({
         where: { sentAt: { lt: before } },
       });
       return count;

@@ -30,7 +30,7 @@ export interface Binding {
   routingKey: string;
 }
 
-export interface ReceivedMessage<T> {
+export interface ReceivedMessage<T, Tx = unknown> {
   envelope: MessageEnvelope<T>;
   /** Validated `envelope.data`. */
   data: T;
@@ -38,9 +38,15 @@ export interface ReceivedMessage<T> {
   caller: string;
   /** How many times this message was delivered before, from `x-delivery-count`. */
   previousDeliveries: number;
+  /**
+   * The transaction that records the message as handled. Write through it:
+   * the writes and the record commit together, or roll back together and the
+   * message is redelivered.
+   */
+  tx: Tx;
 }
 
-export interface ConsumerDefinition<T> {
+export interface ConsumerDefinition<T, Tx = unknown> {
   /** The queue is `<serviceName>.<purpose>`, its parking queue `<queue>.dlq`. */
   purpose: string;
   bindings: Binding[];
@@ -50,15 +56,22 @@ export interface ConsumerDefinition<T> {
    */
   validate?: (data: unknown, envelope: MessageEnvelope) => T | Promise<T>;
   /**
-   * Handles one message. Throwing redelivers it; after the queue's delivery
-   * limit it is parked in the DLQ. Throw `PoisonMessageError` to park it now.
+   * Handles one message inside its transaction (`message.tx`). Throwing
+   * rolls back and redelivers it; after the queue's delivery limit it is
+   * parked in the DLQ. Throw `PoisonMessageError` to park it now. Side effects
+   * outside the database (an HTTP call, a push) may run again on redelivery.
    */
-  handle: (message: ReceivedMessage<T>) => Promise<void>;
+  handle: (message: ReceivedMessage<T, Tx>) => Promise<void>;
 }
 
 /**
  * Declares a consumer's quorum queue, its parking queue and bindings, and
  * consumes it. Declarations are re-run on every reconnect.
+ *
+ * Every message is handled in one database transaction that also records it
+ * as handled, so a redelivered message is handled once. Each such transaction
+ * holds a pooled connection, so at most `concurrency` messages are handled at
+ * a time across all of the service's queues; the rest wait unacknowledged.
  */
 @Injectable()
 export class MessageConsumers
@@ -67,6 +80,8 @@ export class MessageConsumers
   private readonly logger = new Logger("messaging");
   private readonly queues = new Set<string>();
   private pruneTimer?: NodeJS.Timeout;
+  private active = 0;
+  private readonly waiting: Array<() => void> = [];
 
   constructor(
     @Inject(MESSAGING_OPTIONS)
@@ -88,7 +103,9 @@ export class MessageConsumers
   }
 
   /** Call from `onModuleInit` of the module that handles the messages. */
-  async register<T>(definition: ConsumerDefinition<T>): Promise<void> {
+  async register<T, Tx = unknown>(
+    definition: ConsumerDefinition<T, Tx>,
+  ): Promise<void> {
     const queue = `${this.options.serviceName}.${definition.purpose}`;
     if (this.queues.has(queue)) {
       throw new Error(`a consumer for ${queue} is already registered`);
@@ -122,13 +139,27 @@ export class MessageConsumers
       );
   }
 
-  private async dispatch<T>(
+  private async dispatch<T, Tx>(
     channel: Channel,
     queue: string,
-    definition: ConsumerDefinition<T>,
+    definition: ConsumerDefinition<T, Tx>,
     msg: ConsumeMessage,
   ): Promise<void> {
-    const store = this.idempotency as IdempotencyStore;
+    await this.acquire();
+    try {
+      await this.process(channel, queue, definition, msg);
+    } finally {
+      this.release();
+    }
+  }
+
+  private async process<T, Tx>(
+    channel: Channel,
+    queue: string,
+    definition: ConsumerDefinition<T, Tx>,
+    msg: ConsumeMessage,
+  ): Promise<void> {
+    const store = this.idempotency as IdempotencyStore<Tx>;
     const messageId = msg.properties.messageId as string | undefined;
     let envelope: MessageEnvelope | undefined;
     try {
@@ -137,9 +168,12 @@ export class MessageConsumers
         throw new PoisonMessageError("message has no user_id");
       }
       envelope = parseEnvelope(msg.content);
-      if (await store.seen(envelope.id, queue)) {
-        this.settle(() => channel.ack(msg));
-        return;
+      if (envelope.type !== msg.fields.routingKey) {
+        // A publisher may only use routing keys it is allowed to, but the
+        // body could claim another type; handle what the broker routed.
+        throw new PoisonMessageError(
+          `envelope type ${envelope.type} does not match routing key ${msg.fields.routingKey}`,
+        );
       }
       let data: T;
       try {
@@ -151,13 +185,16 @@ export class MessageConsumers
           ? err
           : new PoisonMessageError(`invalid data: ${message(err)}`);
       }
-      await definition.handle({
-        envelope: envelope as MessageEnvelope<T>,
-        data,
-        caller,
-        previousDeliveries: deliveryCount(msg),
-      });
-      await store.record(envelope.id, queue);
+      const received = envelope as MessageEnvelope<T>;
+      await store.once(envelope.id, queue, (tx) =>
+        definition.handle({
+          envelope: received,
+          data,
+          caller,
+          previousDeliveries: deliveryCount(msg),
+          tx,
+        }),
+      );
       this.settle(() => channel.ack(msg));
     } catch (err) {
       const id = envelope?.id ?? messageId ?? "?";
@@ -172,6 +209,21 @@ export class MessageConsumers
       );
       this.settle(() => channel.nack(msg, false, true));
     }
+  }
+
+  private async acquire(): Promise<void> {
+    if (this.active < this.options.concurrency) {
+      this.active += 1;
+      return;
+    }
+    // The slot is handed over by `release`, so `active` stays the same.
+    await new Promise<void>((resolve) => this.waiting.push(resolve));
+  }
+
+  private release(): void {
+    const next = this.waiting.shift();
+    if (next !== undefined) next();
+    else this.active -= 1;
   }
 
   /**

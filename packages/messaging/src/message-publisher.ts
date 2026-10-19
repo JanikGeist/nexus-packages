@@ -22,6 +22,10 @@ export interface Destination {
  * Publishes straight to the broker and resolves once the broker has confirmed
  * the message. It fails if the broker is unreachable, so for anything that must
  * not be lost, use `OutboxService` instead.
+ *
+ * Commands are published `mandatory`: a command always has one owner, so one
+ * that no queue is bound for fails with `PublishRejectedError`. An event
+ * nobody subscribes to yet is normal and is dropped by the broker.
  */
 @Injectable()
 export class MessagePublisher {
@@ -84,12 +88,16 @@ export class MessagePublisher {
     return { exchange: EVENTS_EXCHANGE, routingKey: type };
   }
 
+  isConnected(): boolean {
+    return this.amqp.isConnected();
+  }
+
   /** Publishes a ready-made envelope. Used by the outbox relay. */
   async send(
     destination: Destination,
     envelope: MessageEnvelope,
   ): Promise<void> {
-    await this.amqp.publishChannel.publish(
+    await this.amqp.publish(
       destination.exchange,
       destination.routingKey,
       Buffer.from(JSON.stringify(envelope)),
@@ -102,6 +110,7 @@ export class MessagePublisher {
         type: envelope.type,
         contentType: "application/json",
         persistent: true,
+        mandatory: destination.exchange === COMMANDS_EXCHANGE,
         timestamp: Math.floor(Date.parse(envelope.occurredAt) / 1000),
         ...(envelope.correlationId !== undefined
           ? { correlationId: envelope.correlationId }

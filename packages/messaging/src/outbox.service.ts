@@ -6,14 +6,17 @@ import {
   OnApplicationShutdown,
   Optional,
 } from "@nestjs/common";
+import { PublishRejectedError } from "./amqp-connection";
 import type { EnvelopeOptions, MessageEnvelope } from "./envelope";
 import type { Destination } from "./message-publisher";
 import { MessagePublisher, commandDestination } from "./message-publisher";
-import type { OutboxStore } from "./outbox-store";
+import type { OutboxClaim, OutboxRecord, OutboxStore } from "./outbox-store";
 import { OUTBOX_STORE } from "./outbox-store";
 
 const RELAY_INTERVAL_MS = 1000;
 const BATCH_SIZE = 50;
+/** A record the broker refused this many times is parked: never sent again. */
+export const OUTBOX_MAX_ATTEMPTS = 5;
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const KEEP_SENT_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -26,7 +29,13 @@ export interface EnqueueOptions<Tx = unknown> extends EnvelopeOptions {
  * Transactional outbox. `enqueueEvent` / `enqueueCommand` write the message to
  * the service's database, inside the caller's transaction when one is passed;
  * a relay publishes pending messages every second and after each enqueue.
- * Messages are published in order and survive broker outages and restarts.
+ * Messages survive broker outages and restarts and go out oldest first.
+ *
+ * A failure of the broker itself (unreachable, publish timeout) stops the pass
+ * and counts nothing, so an outage never parks a message. A message the broker
+ * refuses (`PublishRejectedError`: an unroutable command, a nack) counts an
+ * attempt and the pass moves on; it is retried with a growing delay and
+ * parked after `OUTBOX_MAX_ATTEMPTS`, logged as an error and kept in the table.
  */
 @Injectable()
 export class OutboxService
@@ -78,8 +87,9 @@ export class OutboxService
   }
 
   /**
-   * Publishes pending messages until none are left or one fails. A failure
-   * stops the batch so later messages don't overtake it; the next tick retries.
+   * Publishes pending messages until none are left or the broker fails. Only
+   * one pass runs at a time in this process; another instance's relay skips
+   * the rows this one holds.
    */
   flush(): Promise<void> {
     if (this.flushing !== undefined) {
@@ -111,37 +121,53 @@ export class OutboxService
   private async drain(): Promise<void> {
     const store = this.requireStore();
     for (;;) {
-      let batch;
+      if (!this.publisher.isConnected()) return;
+      let claimed = 0;
+      let brokerFailed = false;
       try {
-        batch = await store.pending(BATCH_SIZE);
+        await store.claim(BATCH_SIZE, OUTBOX_MAX_ATTEMPTS, async (claim) => {
+          claimed = claim.records.length;
+          for (const record of claim.records) {
+            try {
+              await this.publisher.send(record, record.envelope);
+            } catch (err) {
+              if (!(err instanceof PublishRejectedError)) {
+                this.logger.warn(
+                  `outbox publish of ${record.routingKey} ${record.id} failed, retrying: ${message(err)}`,
+                );
+                brokerFailed = true;
+                return;
+              }
+              await this.rejected(claim, record, err);
+              continue;
+            }
+            // If this throws, the claim rolls back and the batch goes out
+            // again on the next tick; consumers drop duplicates by their id.
+            await claim.markSent(record.id, new Date());
+          }
+        });
       } catch (err) {
-        this.logger.error(`outbox read failed: ${message(err)}`);
+        this.logger.error(`outbox relay failed: ${message(err)}`);
         return;
       }
-      for (const record of batch) {
-        try {
-          await this.publisher.send(record, record.envelope);
-        } catch (err) {
-          this.logger.warn(
-            `outbox publish of ${record.routingKey} ${record.id} failed: ${message(err)}`,
-          );
-          await store
-            .markFailed(record.id, message(err))
-            .catch((e) =>
-              this.logger.error(`outbox update failed: ${message(e)}`),
-            );
-          return;
-        }
-        try {
-          await store.markSent(record.id, new Date());
-        } catch (err) {
-          // Published but not marked: it goes out again on the next tick, and
-          // consumers drop the duplicate by its id.
-          this.logger.error(`outbox update failed: ${message(err)}`);
-          return;
-        }
-      }
-      if (batch.length < BATCH_SIZE) return;
+      if (brokerFailed || claimed < BATCH_SIZE) return;
+    }
+  }
+
+  private async rejected(
+    claim: OutboxClaim,
+    record: OutboxRecord,
+    err: PublishRejectedError,
+  ): Promise<void> {
+    const attempts = await claim.markFailed(record.id, err.message);
+    if (attempts >= OUTBOX_MAX_ATTEMPTS) {
+      this.logger.error(
+        `outbox: parked ${record.routingKey} ${record.id} after ${attempts} attempts: ${err.message}`,
+      );
+    } else {
+      this.logger.warn(
+        `outbox publish of ${record.routingKey} ${record.id} refused (attempt ${attempts}/${OUTBOX_MAX_ATTEMPTS}): ${err.message}`,
+      );
     }
   }
 

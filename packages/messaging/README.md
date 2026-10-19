@@ -43,27 +43,30 @@ consumer can trust it as the caller, the way it trusts the JWT `caller` claim.
    model OutboxMessage {
      id         String    @id @db.Char(36)
      exchange   String    @db.VarChar(64)
-     routingKey String    @db.VarChar(255)
+     routingKey String    @map("routing_key") @db.VarChar(255)
      payload    Json
      attempts   Int       @default(0)
-     lastError  String?   @db.VarChar(1000)
-     createdAt  DateTime  @default(now())
-     sentAt     DateTime?
+     lastError  String?   @map("last_error") @db.VarChar(1000)
+     createdAt  DateTime  @default(now()) @map("created_at")
+     sentAt     DateTime? @map("sent_at")
 
      @@index([sentAt, createdAt])
      @@map("outbox_messages")
    }
 
    model ProcessedMessage {
-     messageId   String   @db.Char(36)
+     messageId   String   @map("message_id") @db.Char(36)
      consumer    String   @db.VarChar(255)
-     processedAt DateTime @default(now())
+     processedAt DateTime @default(now()) @map("processed_at")
 
      @@id([messageId, consumer])
      @@index([processedAt])
      @@map("processed_messages")
    }
    ```
+
+   The relay claims outbox rows with a raw query, so the table and column names
+   above (`outbox_messages`, `sent_at`, `attempts`, `created_at`) are required.
 
 4. Register the module once, in the root module:
 
@@ -81,14 +84,12 @@ consumer can trust it as the caller, the way it trusts the JWT `caller` claim.
      outbox: {
        inject: [PrismaService],
        useFactory: (prisma: PrismaService) =>
-         prismaOutboxStore<Prisma.TransactionClient>(
-           (tx) => (tx ?? prisma).outboxMessage,
-         ),
+         prismaOutboxStore<Prisma.TransactionClient>(prisma),
      },
      idempotency: {
        inject: [PrismaService],
        useFactory: (prisma: PrismaService) =>
-         prismaIdempotencyStore(() => prisma.processedMessage),
+         prismaIdempotencyStore<Prisma.TransactionClient>(prisma),
      },
    });
    ```
@@ -99,6 +100,7 @@ consumer can trust it as the caller, the way it trusts the JWT `caller` claim.
 | `url`         | `AMQP_URL`            | Its user must equal `serviceName`                     |
 | `source`      | `nexus-<serviceName>` | Envelope `source`                                     |
 | `prefetch`    | `10`                  | Unacknowledged deliveries per consumer channel        |
+| `concurrency` | `2`                   | Messages handled at once, across all consumers        |
 
 The configuration is validated when the app boots and throws
 `MessagingConfigError` listing every problem. The broker connection itself is
@@ -109,7 +111,7 @@ made in the background, so the service starts while the broker is down.
 Use the outbox for anything that must not be lost. The message is written to the
 service's database, inside the domain transaction when you pass one, and a relay
 publishes it every second (and right away without a transaction). It survives
-broker outages and restarts, and messages go out in order.
+broker outages and restarts, and messages go out oldest first.
 
 ```ts
 await this.prisma.$transaction(async (tx) => {
@@ -120,8 +122,31 @@ await this.prisma.$transaction(async (tx) => {
 await this.outbox.enqueueCommand("notifications.send", payload);
 ```
 
+Write a notification or event that follows a domain change into that change's
+transaction (`{ tx }`): then both happen, or neither.
+
 `MessagePublisher.publishEvent` / `sendCommand` publish directly and resolve once
 the broker confirms; they fail if the broker is unreachable.
+
+Commands are published `mandatory`. A command always has one owner, so one that
+no queue is bound for fails with `PublishRejectedError` (`reason: "unroutable"`),
+as does a publish the broker nacks (`"nacked"`). Events are not mandatory: an
+event nobody subscribes to yet is dropped by the broker, as pub/sub intends.
+
+How the relay deals with failures:
+
+- The broker is unavailable (not connected, publish timeout): the pass stops and
+  nothing is counted, so an outage never parks a message. The next tick retries.
+- The broker refuses a message (`PublishRejectedError`): its `attempts` go up, the
+  pass moves on to the next message, and it is retried 4 s, 16 s, 64 s and 256 s
+  after it was created. After 5 attempts it is **parked**: kept in the table with
+  its `last_error`, never sent again, and logged as
+  `outbox: parked <routing key> <id> after 5 attempts`. Fix the cause (e.g. the
+  consumer's queue), then `UPDATE outbox_messages SET attempts = 0 WHERE id = …`
+  sends it again.
+- Each pass locks the rows it publishes (`FOR UPDATE SKIP LOCKED`, READ
+  COMMITTED), so a second instance's relay skips them instead of sending them
+  twice.
 
 An event type must be in the service's own namespace (`todos.<aggregate>.<event>`):
 the broker's topic permissions refuse anything else.
@@ -134,14 +159,17 @@ export class FileCleanup implements OnModuleInit {
   constructor(private readonly consumers: MessageConsumers) {}
 
   async onModuleInit() {
-    await this.consumers.register<FileDeleted>({
+    await this.consumers.register<FileDeleted, Prisma.TransactionClient>({
       purpose: "file-cleanup", // queue todos.file-cleanup
       bindings: [
         { exchange: EVENTS_EXCHANGE, routingKey: "files.file.deleted" },
       ],
       validate: (data) => toFileDeleted(data), // throw → parked at once
-      handle: async ({ data, caller }) => {
-        await this.todos.clearAttachment(data.fileId);
+      handle: async ({ data, tx }) => {
+        await tx.todo.updateMany({
+          where: { attachmentId: data.fileId },
+          data: { attachmentId: null },
+        });
       },
     });
   }
@@ -153,11 +181,18 @@ export class FileCleanup implements OnModuleInit {
 - A handler that throws is requeued. RabbitMQ 4 counts the limit as retries, so a
   message that keeps failing is delivered 6 times (the first delivery plus 5
   retries) and then parked. The log line counts `delivery n/6`.
-- A failed `validate`, an unparseable body, a missing `user_id`, or a
+- A failed `validate`, an unparseable body, a missing `user_id`, an envelope
+  `type` that isn't the routing key the message came by, or a
   `PoisonMessageError` from the handler parks the message immediately.
-- Handled message ids are recorded per queue and a redelivered duplicate is acked
-  without running the handler again. Delivery is at least once: a handler should
-  still tolerate running twice.
+- Every message is handled in one database transaction, passed as `tx`, that
+  first records the message id for the queue. Write through `tx`: the handler's
+  writes and the record commit together, so a redelivered message is handled
+  once, and a failed handler leaves nothing behind. A duplicate is acked without
+  running the handler. Effects outside the database (an HTTP call, a push) are
+  still at least once. The transaction may run 30 s.
+- Each such transaction holds a pooled database connection, so at most
+  `concurrency` messages (default 2) are handled at a time across all of the
+  service's consumers; the others wait unacknowledged.
 - Parked messages can be inspected at `/rabbitmq/` (Queues → `<queue>.dlq` → Get messages).
 
 ## License

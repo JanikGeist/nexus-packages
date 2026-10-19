@@ -3,13 +3,18 @@ import type { AmqpConnect } from "../src/amqp-connection";
 import type { MessageEnvelope } from "../src/envelope";
 import type { IdempotencyStore } from "../src/idempotency-store";
 import type { ResolvedMessagingOptions } from "../src/messaging-options";
-import type { OutboxRecord, OutboxStore } from "../src/outbox-store";
+import type {
+  OutboxClaim,
+  OutboxRecord,
+  OutboxStore,
+} from "../src/outbox-store";
 
 export const OPTIONS: ResolvedMessagingOptions = {
   serviceName: "todos",
   source: "nexus-todos",
   url: "amqp://todos:secret@rabbitmq:5672/nexus",
   prefetch: 10,
+  concurrency: 2,
 };
 
 type Consumer = (msg: ConsumeMessage | null) => void;
@@ -17,8 +22,15 @@ type Consumer = (msg: ConsumeMessage | null) => void;
 /** The raw amqplib channel a setup function receives. */
 export function fakeRawChannel() {
   const consumers = new Map<string, Consumer>();
+  const listeners = new Map<string, Array<(arg: unknown) => void>>();
   return {
     consumers,
+    on: jest.fn((event: string, fn: (arg: unknown) => void) => {
+      listeners.set(event, [...(listeners.get(event) ?? []), fn]);
+    }),
+    emit(event: string, arg: unknown) {
+      for (const fn of listeners.get(event) ?? []) fn(arg);
+    },
     prefetch: jest.fn().mockResolvedValue(undefined),
     assertQueue: jest.fn().mockResolvedValue(undefined),
     bindQueue: jest.fn().mockResolvedValue(undefined),
@@ -73,12 +85,13 @@ export function fakeBroker() {
 export function delivery(
   envelope: unknown,
   properties: Record<string, unknown> = {},
+  routingKey = (envelope as { type?: string } | null)?.type ?? "",
 ): ConsumeMessage {
   return {
     content: Buffer.from(
       typeof envelope === "string" ? envelope : JSON.stringify(envelope),
     ),
-    fields: {} as ConsumeMessage["fields"],
+    fields: { routingKey } as ConsumeMessage["fields"],
     properties: {
       userId: "files",
       headers: {},
@@ -102,27 +115,78 @@ export function envelope<T>(
   };
 }
 
+type MemoryOutboxRecord = OutboxRecord & {
+  sentAt?: Date;
+  error?: string;
+  attempts: number;
+  tx?: unknown;
+};
+
+/**
+ * An outbox in memory. A claim rolls its marks back if `work` throws; the
+ * retry delay is left out, so a refused record is due again at once.
+ */
 export class MemoryOutboxStore implements OutboxStore {
-  records: Array<OutboxRecord & { sentAt?: Date; error?: string }> = [];
+  records: MemoryOutboxRecord[] = [];
+  /** Ids held by a running claim, like rows locked by another relay. */
+  held = new Set<string>();
   add = jest.fn(async (record: OutboxRecord, tx?: unknown) => {
     // A record written in a transaction stays invisible until "commit".
-    this.records.push({ ...record, ...(tx !== undefined ? { tx } : {}) });
+    this.records.push({
+      ...record,
+      attempts: 0,
+      ...(tx !== undefined ? { tx } : {}),
+    });
   });
-  pending = jest.fn(async (limit: number) =>
-    this.records
-      .filter((r) => r.sentAt === undefined && !("tx" in r))
-      .slice(0, limit),
-  );
   markSent = jest.fn(async (id: string, sentAt: Date) => {
     this.find(id).sentAt = sentAt;
   });
   markFailed = jest.fn(async (id: string, error: string) => {
-    this.find(id).error = error;
+    const record = this.find(id);
+    record.error = error;
+    record.attempts += 1;
+    return record.attempts;
   });
+  claim = jest.fn(
+    async (
+      limit: number,
+      maxAttempts: number,
+      work: (claim: OutboxClaim) => Promise<void>,
+    ) => {
+      const batch = this.records
+        .filter(
+          (r) =>
+            r.sentAt === undefined &&
+            !("tx" in r) &&
+            r.attempts < maxAttempts &&
+            !this.held.has(r.id),
+        )
+        .slice(0, limit);
+      const before = batch.map((r) => ({ ...r }));
+      batch.forEach((r) => this.held.add(r.id));
+      try {
+        await work({
+          records: batch.map(({ id, exchange, routingKey, envelope }) => ({
+            id,
+            exchange,
+            routingKey,
+            envelope,
+          })),
+          markSent: this.markSent,
+          markFailed: this.markFailed,
+        });
+      } catch (err) {
+        before.forEach((saved, i) => Object.assign(batch[i]!, saved));
+        throw err;
+      } finally {
+        batch.forEach((r) => this.held.delete(r.id));
+      }
+    },
+  );
   pruneSent = jest.fn(async () => 0);
 
   commit(): void {
-    for (const r of this.records) delete (r as { tx?: unknown }).tx;
+    for (const r of this.records) delete r.tx;
   }
 
   private find(id: string) {
@@ -132,16 +196,27 @@ export class MemoryOutboxStore implements OutboxStore {
   }
 }
 
+/** Handled messages in memory; `work`'s writes are the test's own business. */
 export class MemoryIdempotencyStore implements IdempotencyStore {
   processed = new Set<string>();
-  seen = jest.fn(async (id: string, consumer: string) =>
-    this.processed.has(`${consumer}:${id}`),
+  readonly tx = { name: "tx" };
+  once = jest.fn(
+    async (
+      id: string,
+      consumer: string,
+      work: (tx: unknown) => Promise<void>,
+    ) => {
+      const key = `${consumer}:${id}`;
+      if (this.processed.has(key)) return false;
+      await work(this.tx);
+      this.processed.add(key);
+      return true;
+    },
   );
-  record = jest.fn(async (id: string, consumer: string) => {
-    this.processed.add(`${consumer}:${id}`);
-  });
   prune = jest.fn(async () => 0);
 }
 
 /** Lets pending promise callbacks run. */
 export const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+export { defaultConnect as defaultConnectForTests } from "../src/amqp-connection";

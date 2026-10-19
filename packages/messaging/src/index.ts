@@ -16,22 +16,30 @@ export type {
 } from "./messaging-options";
 export { PoisonMessageError, createEnvelope, parseEnvelope } from "./envelope";
 export type { EnvelopeOptions, MessageEnvelope } from "./envelope";
-export { AMQP_CONNECT, AmqpConnection } from "./amqp-connection";
+export {
+  AMQP_CONNECT,
+  AmqpConnection,
+  PublishRejectedError,
+} from "./amqp-connection";
 export type { AmqpConnect } from "./amqp-connection";
 export { MessagePublisher, commandDestination } from "./message-publisher";
 export type { Destination } from "./message-publisher";
-export { OutboxService } from "./outbox.service";
+export { OUTBOX_MAX_ATTEMPTS, OutboxService } from "./outbox.service";
 export type { EnqueueOptions } from "./outbox.service";
 export { OUTBOX_STORE, prismaOutboxStore } from "./outbox-store";
 export type {
+  OutboxClaim,
   OutboxRecord,
   OutboxStore,
+  PrismaOutboxClient,
   PrismaOutboxDelegate,
+  PrismaOutboxTransaction,
 } from "./outbox-store";
 export { IDEMPOTENCY_STORE, prismaIdempotencyStore } from "./idempotency-store";
 export type {
   IdempotencyStore,
-  PrismaProcessedMessageDelegate,
+  PrismaIdempotencyClient,
+  PrismaIdempotencyTransaction,
 } from "./idempotency-store";
 export { MessageConsumers, declareQueue } from "./message-consumers";
 export type {

@@ -1,6 +1,6 @@
 {
   "name": "@janikgeist/nexus-messaging",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "description": "RabbitMQ publisher, transactional outbox and idempotent consumers for the NexusOfConstructs NestJS services",
   "main": "dist/index.js",
@@ -25,7 +25,8 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "jest",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "test:integration": "jest -c jest.integration.config.ts"
   },
   "dependencies": {
     "amqp-connection-manager": "^4.1.15",
