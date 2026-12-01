@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Security
+
+- Updated cross-spawn (development tooling) to fix a critical advisory
+
 ## [0.20.0] - 2026-10-19
 
 ### Changed
