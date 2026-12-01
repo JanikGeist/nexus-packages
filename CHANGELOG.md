@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Every job in the reusable workflows has a `timeout-minutes` (10 to 20 minutes), so a hung job stops instead of running for GitHub's six-hour default
+
 ### Security
 
 - Updated cross-spawn (development tooling) to fix a critical advisory
