@@ -189,10 +189,11 @@ export class FileCleanup implements OnModuleInit {
   copy with that per-message TTL to `nexus.dlx` as `<queue>.retry`, acks the
   original once the broker confirmed the copy, and the retry queue
   `<queue>.retry` dead-letters it back as `<queue>.due`, which the queue is
-  bound to. The copy carries the retry count in `x-nexus-retries` and the
-  original publisher in `x-nexus-caller` (its own `user_id` is the consuming
-  service's, so these headers are only trusted on a message whose `user_id` is
-  the service itself). It is still parked after 6 deliveries, and if the copy
+  bound to. The copy carries the retry count in `x-nexus-retries`, the
+  original publisher in `x-nexus-caller` and the routing key it first came by
+  in `x-nexus-routing-key` (its own `user_id` is the consuming service's, so
+  these headers are only trusted on a message whose `user_id` is the service
+  itself). It is still parked after 6 deliveries, and if the copy
   can't be published the message is requeued at once. Changing `delayMs` needs
   no queue change. The broker permissions nexus-infra gives every service
   already cover it (`<service>.*` queues, `nexus.dlx` with `<service>.` keys).

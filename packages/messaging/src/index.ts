@@ -45,6 +45,7 @@ export {
   CALLER_HEADER,
   MessageConsumers,
   RETRIES_HEADER,
+  ROUTING_KEY_HEADER,
   declareQueue,
   retryQueueName,
 } from "./message-consumers";

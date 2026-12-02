@@ -372,6 +372,7 @@ describe("MessageConsumers", () => {
             trace: "t1",
             "x-nexus-retries": 1,
             "x-nexus-caller": "files",
+            "x-nexus-routing-key": "notifications.send",
           },
         }),
       );
@@ -384,10 +385,18 @@ describe("MessageConsumers", () => {
       const { deliver, handle } = await setup(RETRY);
 
       await deliver(
-        delivery(envelope({}), {
-          userId: "todos",
-          headers: { "x-nexus-retries": 2, "x-nexus-caller": "files" },
-        }),
+        delivery(
+          envelope({}),
+          {
+            userId: "todos",
+            headers: {
+              "x-nexus-retries": 2,
+              "x-nexus-caller": "files",
+              "x-nexus-routing-key": "notifications.send",
+            },
+          },
+          "todos.cleanup.due",
+        ),
       );
 
       expect(handle).toHaveBeenCalledWith(
@@ -401,7 +410,11 @@ describe("MessageConsumers", () => {
       await deliver(
         delivery(envelope({}), {
           userId: "files",
-          headers: { "x-nexus-retries": 4, "x-nexus-caller": "user" },
+          headers: {
+            "x-nexus-retries": 4,
+            "x-nexus-caller": "user",
+            "x-nexus-routing-key": "notifications.send",
+          },
         }),
       );
 
@@ -410,15 +423,40 @@ describe("MessageConsumers", () => {
       );
     });
 
+    it("parks a message from another service that arrives by the due route", async () => {
+      const { deliver, handle, raw } = await setup(RETRY);
+      const msg = delivery(
+        envelope({}),
+        {
+          userId: "files",
+          headers: { "x-nexus-routing-key": "notifications.send" },
+        },
+        "todos.cleanup.due",
+      );
+
+      await deliver(msg);
+
+      expect(handle).not.toHaveBeenCalled();
+      expect(raw.nack).toHaveBeenCalledWith(msg, false, false);
+    });
+
     it("parks the message once it was delivered MAX_DELIVERIES times", async () => {
       const warn = jest.spyOn(Logger.prototype, "warn").mockImplementation();
       const error = jest.spyOn(Logger.prototype, "error").mockImplementation();
       const { broker, deliver, handle, raw } = await setup(RETRY);
       handle.mockRejectedValue(new Error("db down"));
-      const msg = delivery(envelope({}), {
-        userId: "todos",
-        headers: { "x-nexus-retries": 5, "x-nexus-caller": "files" },
-      });
+      const msg = delivery(
+        envelope({}),
+        {
+          userId: "todos",
+          headers: {
+            "x-nexus-retries": 5,
+            "x-nexus-caller": "files",
+            "x-nexus-routing-key": "notifications.send",
+          },
+        },
+        "todos.cleanup.due",
+      );
 
       await deliver(msg);
 

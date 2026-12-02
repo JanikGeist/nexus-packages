@@ -27,6 +27,8 @@ const RETRY_PUBLISH_TIMEOUT_MS = 10_000;
 export const RETRIES_HEADER = "x-nexus-retries";
 /** The original publisher of a retried message, whose `user_id` the copy can't carry. */
 export const CALLER_HEADER = "x-nexus-caller";
+/** The routing key a retried message first came by; the copy comes back by `<queue>.due`. */
+export const ROUTING_KEY_HEADER = "x-nexus-routing-key";
 const KEEP_PROCESSED_MS = 14 * 24 * 60 * 60 * 1000;
 
 export interface Binding {
@@ -203,17 +205,18 @@ export class MessageConsumers
     const caller =
       retried?.caller ?? (msg.properties.userId as string | undefined);
     const previousDeliveries = (retried?.retries ?? 0) + deliveryCount(msg);
+    const routingKey = retried?.routingKey ?? msg.fields.routingKey;
     let envelope: MessageEnvelope | undefined;
     try {
       if (caller === undefined || caller === "") {
         throw new PoisonMessageError("message has no user_id");
       }
       envelope = parseEnvelope(msg.content);
-      if (envelope.type !== msg.fields.routingKey) {
+      if (envelope.type !== routingKey) {
         // A publisher may only use routing keys it is allowed to, but the
         // body could claim another type; handle what the broker routed.
         throw new PoisonMessageError(
-          `envelope type ${envelope.type} does not match routing key ${msg.fields.routingKey}`,
+          `envelope type ${envelope.type} does not match routing key ${routingKey}`,
         );
       }
       let data: T;
@@ -274,6 +277,7 @@ export class MessageConsumers
       }
       await this.retryLater(channel, queue, msg, {
         caller: caller ?? "",
+        routingKey,
         retries: delivery,
         delayMs: definition.retry.delayMs,
         id,
@@ -283,21 +287,26 @@ export class MessageConsumers
 
   /**
    * A copy of a retried message is published by this service, so its
-   * `user_id` is ours; the original caller travels in a header. Only a
+   * `user_id` is ours; the original caller and routing key travel in headers. Only a
    * message whose broker-checked `user_id` is this service is trusted to
    * carry one: nobody else can publish as us.
    */
   private retryState(
     msg: ConsumeMessage,
-  ): { caller: string; retries: number } | undefined {
+  ): { caller: string; retries: number; routingKey: string } | undefined {
     if (msg.properties.userId !== this.options.serviceName) return undefined;
     const headers = msg.properties.headers ?? {};
     const caller: unknown = headers[CALLER_HEADER];
     const retries: unknown = headers[RETRIES_HEADER];
-    if (typeof caller !== "string" || typeof retries !== "number") {
+    const routingKey: unknown = headers[ROUTING_KEY_HEADER];
+    if (
+      typeof caller !== "string" ||
+      typeof retries !== "number" ||
+      typeof routingKey !== "string"
+    ) {
       return undefined;
     }
-    return { caller, retries };
+    return { caller, retries, routingKey };
   }
 
   /**
@@ -310,7 +319,13 @@ export class MessageConsumers
     channel: Channel,
     queue: string,
     msg: ConsumeMessage,
-    retry: { caller: string; retries: number; delayMs: number; id: string },
+    retry: {
+      caller: string;
+      routingKey: string;
+      retries: number;
+      delayMs: number;
+      id: string;
+    },
   ): Promise<void> {
     const props = msg.properties;
     // Broker headers (x-delivery-count, x-death, …) describe the old copy.
@@ -327,6 +342,7 @@ export class MessageConsumers
         ...headers,
         [RETRIES_HEADER]: retry.retries,
         [CALLER_HEADER]: retry.caller,
+        [ROUTING_KEY_HEADER]: retry.routingKey,
       },
       timeout: RETRY_PUBLISH_TIMEOUT_MS,
     };
