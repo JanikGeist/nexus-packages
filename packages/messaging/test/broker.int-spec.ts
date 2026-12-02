@@ -1,9 +1,16 @@
 import { createTestBroker, type TestBroker } from "../../testing/src";
 import { AmqpConnection, PublishRejectedError } from "../src/amqp-connection";
+import { createEnvelope } from "../src/envelope";
+import { MessageConsumers } from "../src/message-consumers";
 import { MessagePublisher } from "../src/message-publisher";
 import type { ResolvedMessagingOptions } from "../src/messaging-options";
+import { MAX_DELIVERIES } from "../src/messaging-options";
 import { OUTBOX_MAX_ATTEMPTS, OutboxService } from "../src/outbox.service";
-import { MemoryOutboxStore, defaultConnectForTests } from "./helpers";
+import {
+  MemoryIdempotencyStore,
+  MemoryOutboxStore,
+  defaultConnectForTests,
+} from "./helpers";
 
 describe("publishing against a real RabbitMQ", () => {
   let broker: TestBroker;
@@ -76,5 +83,97 @@ describe("publishing against a real RabbitMQ", () => {
     expect(store.records[0]?.sentAt).toBeUndefined();
     expect(store.records[1]?.sentAt).toBeInstanceOf(Date);
     await probe.close();
+  });
+});
+
+describe("delayed retry against a real RabbitMQ", () => {
+  const DELAY_MS = 300;
+  let broker: TestBroker;
+  let amqp: AmqpConnection;
+  let consumers: MessageConsumers;
+
+  beforeAll(async () => {
+    broker = await createTestBroker();
+    const options: ResolvedMessagingOptions = {
+      serviceName: "todos",
+      source: "nexus-todos",
+      url: await broker.urlFor("todos"),
+      prefetch: 10,
+      concurrency: 2,
+    };
+    amqp = new AmqpConnection(options, defaultConnectForTests);
+    await amqp.publishChannel.waitForConnect();
+    await amqp.consumeChannel.waitForConnect();
+    consumers = new MessageConsumers(
+      options,
+      amqp,
+      new MemoryIdempotencyStore(),
+    );
+  });
+
+  afterAll(async () => {
+    await amqp.onApplicationShutdown();
+    await broker.close();
+  });
+
+  async function until(
+    check: () => boolean | Promise<boolean>,
+    timeoutMs = 10_000,
+  ) {
+    const end = Date.now() + timeoutMs;
+    while (!(await check())) {
+      if (Date.now() > end) throw new Error("timed out");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  it("delivers a failed message again after the delay, with its caller", async () => {
+    const calls: Array<{ at: number; caller: string; previous: number }> = [];
+    await consumers.register({
+      purpose: "flaky",
+      bindings: [{ exchange: "nexus.commands", routingKey: "todos.flaky" }],
+      retry: { delayMs: DELAY_MS },
+      handle: async ({ caller, previousDeliveries }) => {
+        calls.push({ at: Date.now(), caller, previous: previousDeliveries });
+        if (calls.length === 1) throw new Error("not yet");
+      },
+    });
+    const env = createEnvelope("todos.flaky", { n: 1 }, "nexus-files");
+
+    await broker.publishAs("files", "nexus.commands", "todos.flaky", env);
+    await until(() => calls.length === 2);
+
+    expect(calls.map(({ caller, previous }) => ({ caller, previous }))).toEqual(
+      [
+        { caller: "files", previous: 0 },
+        { caller: "files", previous: 1 },
+      ],
+    );
+    expect(calls[1]!.at - calls[0]!.at).toBeGreaterThanOrEqual(DELAY_MS - 50);
+    expect(await broker.messageCount("todos.flaky.retry")).toBe(0);
+    expect(await broker.messageCount("todos.flaky.dlq")).toBe(0);
+  });
+
+  it("parks a message that keeps failing after MAX_DELIVERIES", async () => {
+    let calls = 0;
+    await consumers.register({
+      purpose: "broken",
+      bindings: [{ exchange: "nexus.commands", routingKey: "todos.broken" }],
+      retry: { delayMs: 50 },
+      handle: async () => {
+        calls += 1;
+        throw new Error("always");
+      },
+    });
+    const env = createEnvelope("todos.broken", {}, "nexus-files");
+
+    await broker.publishAs("files", "nexus.commands", "todos.broken", env);
+    await until(() => calls === MAX_DELIVERIES);
+    await until(
+      async () => (await broker.messageCount("todos.broken.dlq")) === 1,
+    );
+
+    expect(calls).toBe(MAX_DELIVERIES);
+    expect(await broker.messageCount("todos.broken.retry")).toBe(0);
   });
 });
