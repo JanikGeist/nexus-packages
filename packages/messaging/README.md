@@ -112,7 +112,8 @@ made in the background, so the service starts while the broker is down.
 
 Use the outbox for anything that must not be lost. The message is written to the
 service's database, inside the domain transaction when you pass one, and a relay
-publishes it every second (and right away without a transaction). It survives
+publishes it within a second (right away without a transaction; an idle relay
+polls less often, up to every 30 s, and speeds up again on the next enqueue). It survives
 broker outages and restarts, and messages go out oldest first.
 
 ```ts
