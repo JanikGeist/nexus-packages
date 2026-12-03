@@ -2,7 +2,11 @@ import { AmqpConnection, PublishRejectedError } from "../src/amqp-connection";
 import { MessagePublisher } from "../src/message-publisher";
 import { OutboxService } from "../src/outbox.service";
 import { Logger } from "@nestjs/common";
-import { OUTBOX_MAX_ATTEMPTS } from "../src/outbox.service";
+import {
+  OUTBOX_MAX_ATTEMPTS,
+  PRUNE_FIRST_DELAY_MS,
+  RELAY_MAX_INTERVAL_MS,
+} from "../src/outbox.service";
 import { MemoryOutboxStore, OPTIONS, fakeBroker, tick } from "./helpers";
 
 function setup(withStore = true) {
@@ -150,7 +154,7 @@ describe("OutboxService", () => {
     expect(store?.claim.mock.calls.length).toBeGreaterThanOrEqual(3);
   });
 
-  it("relays every second once the app has booted", async () => {
+  it("relays a second after boot and stops on shutdown", async () => {
     jest.useFakeTimers();
     const { outbox, store } = setup();
     outbox.onApplicationBootstrap();
@@ -161,6 +165,91 @@ describe("OutboxService", () => {
     await outbox.onApplicationShutdown();
     jest.advanceTimersByTime(5000);
     expect(store?.claim).toHaveBeenCalledTimes(1);
+  });
+
+  /** Runs the timers due in `ms` and lets the relay pass they start finish. */
+  async function advance(ms: number): Promise<void> {
+    await jest.advanceTimersByTimeAsync(ms);
+  }
+
+  it("backs off while idle, doubling up to the maximum", async () => {
+    jest.useFakeTimers();
+    const { outbox, store } = setup();
+    outbox.onApplicationBootstrap();
+
+    await advance(1000);
+    expect(store?.claim).toHaveBeenCalledTimes(1);
+    await advance(1999);
+    expect(store?.claim).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(store?.claim).toHaveBeenCalledTimes(2);
+    await advance(4000);
+    expect(store?.claim).toHaveBeenCalledTimes(3);
+
+    // 8 s, 16 s, then capped.
+    await advance(8000 + 16_000);
+    expect(store?.claim).toHaveBeenCalledTimes(5);
+    await advance(RELAY_MAX_INTERVAL_MS - 1);
+    expect(store?.claim).toHaveBeenCalledTimes(5);
+    await advance(1);
+    expect(store?.claim).toHaveBeenCalledTimes(6);
+    await advance(RELAY_MAX_INTERVAL_MS);
+    expect(store?.claim).toHaveBeenCalledTimes(7);
+
+    await outbox.onApplicationShutdown();
+  });
+
+  it("polls again a second after an enqueue in a transaction, then stays quick while there is work", async () => {
+    jest.useFakeTimers();
+    const { outbox, store, publish } = setup();
+    outbox.onApplicationBootstrap();
+    await advance(1000 + 2000 + 4000 + 8000);
+    expect(store?.claim).toHaveBeenCalledTimes(4);
+
+    const tx = {};
+    await outbox.enqueueCommand("notifications.send", {}, { tx });
+    store?.commit();
+    await advance(1000);
+    expect(store?.claim).toHaveBeenCalledTimes(5);
+    expect(publish).toHaveBeenCalledTimes(1);
+
+    // That pass found work, so the next poll is a second later too.
+    await advance(1000);
+    expect(store?.claim).toHaveBeenCalledTimes(6);
+
+    await outbox.onApplicationShutdown();
+  });
+
+  it("keeps polling every second while the broker is down, without claiming", async () => {
+    jest.useFakeTimers();
+    const { outbox, store, broker } = setup();
+    broker.connection.isConnected.mockReturnValue(false);
+    outbox.onApplicationBootstrap();
+    await advance(5000);
+    expect(store?.claim).not.toHaveBeenCalled();
+
+    broker.connection.isConnected.mockReturnValue(true);
+    await advance(1000);
+    expect(store?.claim).toHaveBeenCalledTimes(1);
+
+    await outbox.onApplicationShutdown();
+  });
+
+  it("prunes sent messages shortly after boot, then daily", async () => {
+    jest.useFakeTimers();
+    const { outbox, store } = setup();
+    outbox.onApplicationBootstrap();
+
+    await advance(PRUNE_FIRST_DELAY_MS - 1);
+    expect(store?.pruneSent).not.toHaveBeenCalled();
+    await advance(1);
+    expect(store?.pruneSent).toHaveBeenCalledTimes(1);
+    await advance(24 * 60 * 60 * 1000);
+    expect(store?.pruneSent).toHaveBeenCalledTimes(2);
+
+    await outbox.onApplicationShutdown();
+    await advance(24 * 60 * 60 * 1000);
+    expect(store?.pruneSent).toHaveBeenCalledTimes(2);
   });
 
   it("refuses to enqueue without a store", async () => {

@@ -13,11 +13,19 @@ import { MessagePublisher, commandDestination } from "./message-publisher";
 import type { OutboxClaim, OutboxRecord, OutboxStore } from "./outbox-store";
 import { OUTBOX_STORE } from "./outbox-store";
 
-const RELAY_INTERVAL_MS = 1000;
+/** The relay polls this often while there is work, and right after an enqueue. */
+export const RELAY_MIN_INTERVAL_MS = 1000;
+/** Idle polls back off (doubling) up to this interval. */
+export const RELAY_MAX_INTERVAL_MS = 30_000;
 const BATCH_SIZE = 50;
 /** A record the broker refused this many times is parked: never sent again. */
 export const OUTBOX_MAX_ATTEMPTS = 5;
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+/**
+ * The first prune runs this long after boot, so a service deployed more often
+ * than daily still prunes.
+ */
+export const PRUNE_FIRST_DELAY_MS = 60_000;
 const KEEP_SENT_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface EnqueueOptions<Tx = unknown> extends EnvelopeOptions {
@@ -36,6 +44,12 @@ export interface EnqueueOptions<Tx = unknown> extends EnvelopeOptions {
  * refuses (`PublishRejectedError`: an unroutable command, a nack) counts an
  * attempt and the pass moves on; it is retried with a growing delay and
  * parked after `OUTBOX_MAX_ATTEMPTS`, logged as an error and kept in the table.
+ *
+ * The relay polls every `RELAY_MIN_INTERVAL_MS` while it finds work; each idle
+ * poll doubles the wait up to `RELAY_MAX_INTERVAL_MS`, and any enqueue brings
+ * it back to the minimum, so a message written in a transaction still goes
+ * out about a second after its commit. Sent messages are pruned shortly after
+ * boot and then daily.
  */
 @Injectable()
 export class OutboxService
@@ -43,9 +57,13 @@ export class OutboxService
 {
   private readonly logger = new Logger("messaging");
   private relayTimer?: NodeJS.Timeout;
+  private relayDelay = RELAY_MIN_INTERVAL_MS;
   private pruneTimer?: NodeJS.Timeout;
+  private running = false;
   private flushing?: Promise<void>;
   private again = false;
+  /** Whether a pass since the last relay tick claimed anything or couldn't look. */
+  private busy = false;
 
   constructor(
     private readonly publisher: MessagePublisher,
@@ -54,14 +72,20 @@ export class OutboxService
 
   onApplicationBootstrap(): void {
     if (this.store === undefined) return;
-    this.relayTimer = setInterval(() => void this.flush(), RELAY_INTERVAL_MS);
-    this.pruneTimer = setInterval(() => void this.prune(), PRUNE_INTERVAL_MS);
-    this.relayTimer.unref();
+    this.running = true;
+    this.scheduleRelay(RELAY_MIN_INTERVAL_MS);
+    this.pruneTimer = setTimeout(() => {
+      void this.prune();
+      this.pruneTimer = setInterval(() => void this.prune(), PRUNE_INTERVAL_MS);
+      this.pruneTimer.unref();
+    }, PRUNE_FIRST_DELAY_MS);
     this.pruneTimer.unref();
   }
 
   async onApplicationShutdown(): Promise<void> {
-    clearInterval(this.relayTimer);
+    this.running = false;
+    clearTimeout(this.relayTimer);
+    // Clears the first prune's timeout as well as the daily interval.
     clearInterval(this.pruneTimer);
     await this.flushing;
   }
@@ -106,6 +130,24 @@ export class OutboxService
     return this.flushing;
   }
 
+  private scheduleRelay(delay: number): void {
+    clearTimeout(this.relayTimer);
+    if (!this.running) return;
+    this.relayDelay = delay;
+    this.relayTimer = setTimeout(() => void this.relayTick(), delay);
+    this.relayTimer.unref();
+  }
+
+  private async relayTick(): Promise<void> {
+    this.busy = false;
+    await this.flush();
+    this.scheduleRelay(
+      this.busy
+        ? RELAY_MIN_INTERVAL_MS
+        : Math.min(this.relayDelay * 2, RELAY_MAX_INTERVAL_MS),
+    );
+  }
+
   private async add(
     destination: Destination,
     envelope: MessageEnvelope,
@@ -116,12 +158,20 @@ export class OutboxService
     // Without a transaction the row is visible now. Inside one it isn't until
     // the caller commits, and the next relay tick picks it up.
     if (tx === undefined) void this.flush();
+    else if (this.relayDelay > RELAY_MIN_INTERVAL_MS) {
+      this.scheduleRelay(RELAY_MIN_INTERVAL_MS);
+    }
   }
 
   private async drain(): Promise<void> {
     const store = this.requireStore();
     for (;;) {
-      if (!this.publisher.isConnected()) return;
+      if (!this.publisher.isConnected()) {
+        // Nothing was looked at; stay quick so a reconnect is noticed soon
+        // (no database query is made while disconnected).
+        this.busy = true;
+        return;
+      }
       let claimed = 0;
       let brokerFailed = false;
       try {
@@ -150,6 +200,7 @@ export class OutboxService
         this.logger.error(`outbox relay failed: ${message(err)}`);
         return;
       }
+      if (claimed > 0) this.busy = true;
       if (brokerFailed || claimed < BATCH_SIZE) return;
     }
   }
