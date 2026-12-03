@@ -12,11 +12,11 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
-- nexus-messaging: the outbox and processed-message prunes also run once a minute after boot, not only from a 24 hour timer that a service deployed more often than daily never reached, so the tables shrink after a restart
+- nexus-messaging 0.3.1: the outbox and processed-message prunes also run once a minute after boot, not only from a 24 hour timer that a service deployed more often than daily never reached, so the tables shrink after a restart
 
 ### Changed
 
-- nexus-messaging: the outbox relay backs off while idle (1 s doubling up to 30 s) and returns to 1 s after an enqueue or any pass that found work, so an idle service no longer queries its database every second
+- nexus-messaging 0.3.1: the outbox relay backs off while idle (1 s doubling up to 30 s) and returns to 1 s after an enqueue or any pass that found work, so an idle service no longer queries its database every second
 - Every job in the reusable workflows has a `timeout-minutes` (10 to 20 minutes), so a hung job stops instead of running for GitHub's six-hour default
 
 ### Security
