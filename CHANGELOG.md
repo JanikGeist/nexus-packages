@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- nexus-messaging 0.3.0: delayed retry per consumer (`retry: { delayMs }`): a failed message waits in a TTL retry queue `<queue>.retry` and is dead-lettered back, instead of being requeued at once; it is still parked after 6 deliveries
+
 ### Changed
 
 - Every job in the reusable workflows has a `timeout-minutes` (10 to 20 minutes), so a hung job stops instead of running for GitHub's six-hour default

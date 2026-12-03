@@ -41,9 +41,17 @@ export type {
   PrismaIdempotencyClient,
   PrismaIdempotencyTransaction,
 } from "./idempotency-store";
-export { MessageConsumers, declareQueue } from "./message-consumers";
+export {
+  CALLER_HEADER,
+  MessageConsumers,
+  RETRIES_HEADER,
+  ROUTING_KEY_HEADER,
+  declareQueue,
+  retryQueueName,
+} from "./message-consumers";
 export type {
   Binding,
   ConsumerDefinition,
   ReceivedMessage,
+  RetryOptions,
 } from "./message-consumers";

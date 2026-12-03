@@ -307,6 +307,203 @@ describe("MessageConsumers", () => {
     ).rejects.toThrow("already registered");
   });
 
+  describe("with a delayed retry", () => {
+    const RETRY = { retry: { delayMs: 30_000 } };
+
+    it("declares the retry queue, which dead-letters back into the queue", async () => {
+      const { raw } = await setup(RETRY);
+
+      expect(raw.assertQueue).toHaveBeenCalledWith("todos.cleanup.retry", {
+        durable: true,
+        arguments: {
+          "x-queue-type": "quorum",
+          "x-dead-letter-exchange": "nexus.dlx",
+          "x-dead-letter-routing-key": "todos.cleanup.due",
+        },
+      });
+      expect(raw.bindQueue).toHaveBeenCalledWith(
+        "todos.cleanup.retry",
+        "nexus.dlx",
+        "todos.cleanup.retry",
+      );
+      expect(raw.bindQueue).toHaveBeenCalledWith(
+        "todos.cleanup",
+        "nexus.dlx",
+        "todos.cleanup.due",
+      );
+    });
+
+    it("declares no retry queue without the option", async () => {
+      const { raw } = await setup();
+
+      expect(raw.assertQueue).not.toHaveBeenCalledWith(
+        "todos.cleanup.retry",
+        expect.anything(),
+      );
+    });
+
+    it("moves a failed message to the retry queue and acks the original", async () => {
+      const warn = jest.spyOn(Logger.prototype, "warn").mockImplementation();
+      const { broker, deliver, handle, raw } = await setup(RETRY);
+      handle.mockRejectedValueOnce(new Error("nexus-user down"));
+      const env = envelope({});
+      const msg = delivery(env, {
+        messageId: env.id,
+        type: env.type,
+        contentType: "application/json",
+        headers: { "x-delivery-count": 0, "x-death": [], trace: "t1" },
+      });
+
+      await deliver(msg);
+
+      expect(broker.channel("publish").publish).toHaveBeenCalledWith(
+        "nexus.dlx",
+        "todos.cleanup.retry",
+        msg.content,
+        expect.objectContaining({
+          messageId: env.id,
+          userId: "todos",
+          type: env.type,
+          contentType: "application/json",
+          expiration: "30000",
+          persistent: true,
+          mandatory: true,
+          headers: {
+            trace: "t1",
+            "x-nexus-retries": 1,
+            "x-nexus-caller": "files",
+            "x-nexus-routing-key": "notifications.send",
+          },
+        }),
+      );
+      expect(raw.ack).toHaveBeenCalledWith(msg);
+      expect(raw.nack).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("hands a retried copy to the handler with the original caller and count", async () => {
+      const { deliver, handle } = await setup(RETRY);
+
+      await deliver(
+        delivery(
+          envelope({}),
+          {
+            userId: "todos",
+            headers: {
+              "x-nexus-retries": 2,
+              "x-nexus-caller": "files",
+              "x-nexus-routing-key": "notifications.send",
+            },
+          },
+          "todos.cleanup.due",
+        ),
+      );
+
+      expect(handle).toHaveBeenCalledWith(
+        expect.objectContaining({ caller: "files", previousDeliveries: 2 }),
+      );
+    });
+
+    it("ignores retry headers on a message another service published", async () => {
+      const { deliver, handle } = await setup(RETRY);
+
+      await deliver(
+        delivery(envelope({}), {
+          userId: "files",
+          headers: {
+            "x-nexus-retries": 4,
+            "x-nexus-caller": "user",
+            "x-nexus-routing-key": "notifications.send",
+          },
+        }),
+      );
+
+      expect(handle).toHaveBeenCalledWith(
+        expect.objectContaining({ caller: "files", previousDeliveries: 0 }),
+      );
+    });
+
+    it("parks a message from another service that arrives by the due route", async () => {
+      const { deliver, handle, raw } = await setup(RETRY);
+      const msg = delivery(
+        envelope({}),
+        {
+          userId: "files",
+          headers: { "x-nexus-routing-key": "notifications.send" },
+        },
+        "todos.cleanup.due",
+      );
+
+      await deliver(msg);
+
+      expect(handle).not.toHaveBeenCalled();
+      expect(raw.nack).toHaveBeenCalledWith(msg, false, false);
+    });
+
+    it("parks the message once it was delivered MAX_DELIVERIES times", async () => {
+      const warn = jest.spyOn(Logger.prototype, "warn").mockImplementation();
+      const error = jest.spyOn(Logger.prototype, "error").mockImplementation();
+      const { broker, deliver, handle, raw } = await setup(RETRY);
+      handle.mockRejectedValue(new Error("db down"));
+      const msg = delivery(
+        envelope({}),
+        {
+          userId: "todos",
+          headers: {
+            "x-nexus-retries": 5,
+            "x-nexus-caller": "files",
+            "x-nexus-routing-key": "notifications.send",
+          },
+        },
+        "todos.cleanup.due",
+      );
+
+      await deliver(msg);
+
+      expect(raw.nack).toHaveBeenCalledWith(msg, false, false);
+      expect(broker.channel("publish").publish).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("failed (delivery 6/6)"),
+      );
+      warn.mockRestore();
+      error.mockRestore();
+    });
+
+    it("requeues at once when the retry copy can't be published", async () => {
+      const warn = jest.spyOn(Logger.prototype, "warn").mockImplementation();
+      const { broker, deliver, handle, raw } = await setup(RETRY);
+      handle.mockRejectedValueOnce(new Error("db down"));
+      broker
+        .channel("publish")
+        .publish.mockRejectedValueOnce(new Error("timeout"));
+      const msg = delivery(envelope({}));
+
+      await deliver(msg);
+      await tick();
+
+      expect(raw.nack).toHaveBeenCalledWith(msg, false, true);
+      expect(raw.ack).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it("still parks poison messages at once", async () => {
+      const { deliver, handle, raw, broker } = await setup(RETRY);
+      handle.mockRejectedValueOnce(new PoisonMessageError("unknown role"));
+      const msg = delivery(envelope({}));
+
+      await deliver(msg);
+
+      expect(raw.nack).toHaveBeenCalledWith(msg, false, false);
+      expect(broker.channel("publish").publish).not.toHaveBeenCalled();
+    });
+
+    it("refuses a delay that isn't a positive integer", async () => {
+      await expect(setup({ retry: { delayMs: 0 } })).rejects.toThrow(
+        "retry.delayMs",
+      );
+    });
+  });
+
   it("refuses consumers without an idempotency store", async () => {
     await expect(setup({}, false)).rejects.toThrow("idempotency store");
   });

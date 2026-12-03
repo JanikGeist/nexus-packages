@@ -184,6 +184,19 @@ export class FileCleanup implements OnModuleInit {
 - A handler that throws is requeued. RabbitMQ 4 counts the limit as retries, so a
   message that keeps failing is delivered 6 times (the first delivery plus 5
   retries) and then parked. The log line counts `delivery n/6`.
+- An immediate requeue brings a failing message straight back. Pass
+  `retry: { delayMs }` to `register` to wait instead: the consumer publishes a
+  copy with that per-message TTL to `nexus.dlx` as `<queue>.retry`, acks the
+  original once the broker confirmed the copy, and the retry queue
+  `<queue>.retry` dead-letters it back as `<queue>.due`, which the queue is
+  bound to. The copy carries the retry count in `x-nexus-retries`, the
+  original publisher in `x-nexus-caller` and the routing key it first came by
+  in `x-nexus-routing-key` (its own `user_id` is the consuming service's, so
+  these headers are only trusted on a message whose `user_id` is the service
+  itself). It is still parked after 6 deliveries, and if the copy
+  can't be published the message is requeued at once. Changing `delayMs` needs
+  no queue change. The broker permissions nexus-infra gives every service
+  already cover it (`<service>.*` queues, `nexus.dlx` with `<service>.` keys).
 - A failed `validate`, an unparseable body, a missing `user_id`, an envelope
   `type` that isn't the routing key the message came by, or a
   `PoisonMessageError` from the handler parks the message immediately.

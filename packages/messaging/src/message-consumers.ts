@@ -7,6 +7,7 @@ import {
   Optional,
 } from "@nestjs/common";
 import type { Channel, ConsumeMessage } from "amqplib";
+import type { Options } from "amqplib";
 import { AmqpConnection } from "./amqp-connection";
 import type { MessageEnvelope } from "./envelope";
 import { PoisonMessageError, parseEnvelope } from "./envelope";
@@ -21,6 +22,13 @@ import {
 } from "./messaging-options";
 
 const PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const RETRY_PUBLISH_TIMEOUT_MS = 10_000;
+/** Retries a message has been through its retry queue (set by this package only). */
+export const RETRIES_HEADER = "x-nexus-retries";
+/** The original publisher of a retried message, whose `user_id` the copy can't carry. */
+export const CALLER_HEADER = "x-nexus-caller";
+/** The routing key a retried message first came by; the copy comes back by `<queue>.due`. */
+export const ROUTING_KEY_HEADER = "x-nexus-routing-key";
 const KEEP_PROCESSED_MS = 14 * 24 * 60 * 60 * 1000;
 
 export interface Binding {
@@ -36,7 +44,10 @@ export interface ReceivedMessage<T, Tx = unknown> {
   data: T;
   /** The publisher's broker user (AMQP `user_id`), verified by the broker. */
   caller: string;
-  /** How many times this message was delivered before, from `x-delivery-count`. */
+  /**
+   * How many times this message was delivered before: `x-delivery-count`,
+   * plus the rounds it went through the retry queue.
+   */
   previousDeliveries: number;
   /**
    * The transaction that records the message as handled. Write through it:
@@ -52,10 +63,23 @@ export interface ReceivedMessage<T, Tx = unknown> {
   afterCommit(fn: () => void | Promise<void>): void;
 }
 
+export interface RetryOptions {
+  /** How long a failed message waits before it is delivered again. */
+  delayMs: number;
+}
+
 export interface ConsumerDefinition<T, Tx = unknown> {
   /** The queue is `<serviceName>.<purpose>`, its parking queue `<queue>.dlq`. */
   purpose: string;
   bindings: Binding[];
+  /**
+   * Delayed retry. Without it, a failed message is requeued at once and comes
+   * straight back. With it, the message waits `delayMs` in the retry queue
+   * `<queue>.retry` and is then dead-lettered back, so a failing dependency
+   * doesn't keep the consumer busy with the same messages. Either way it is
+   * parked after `MAX_DELIVERIES` deliveries.
+   */
+  retry?: RetryOptions;
   /**
    * Turns `envelope.data` into `T`, or throws. A `PoisonMessageError` (or any
    * error thrown here) sends the message straight to the parking queue.
@@ -63,7 +87,8 @@ export interface ConsumerDefinition<T, Tx = unknown> {
   validate?: (data: unknown, envelope: MessageEnvelope) => T | Promise<T>;
   /**
    * Handles one message inside its transaction (`message.tx`). Throwing
-   * rolls back and redelivers it; after the queue's delivery limit it is
+   * rolls back and redelivers it (at once, or after `retry.delayMs`); after
+   * `MAX_DELIVERIES` deliveries it is
    * parked in the DLQ. Throw `PoisonMessageError` to park it now. Side effects
    * outside the database (an HTTP call, a push) may run again on redelivery.
    */
@@ -121,6 +146,10 @@ export class MessageConsumers
         "consumers need an idempotency store; pass `idempotency` to MessagingModule.forRoot",
       );
     }
+    const delay = definition.retry?.delayMs;
+    if (delay !== undefined && (!Number.isInteger(delay) || delay < 1)) {
+      throw new Error(`${queue}: retry.delayMs must be a positive integer`);
+    }
     this.queues.add(queue);
 
     // Runs now if connected, and again after every reconnect. A failure here
@@ -128,7 +157,12 @@ export class MessageConsumers
     // retries, so it is logged instead of failing the boot.
     await this.amqp.consumeChannel
       .addSetup(async (channel: Channel) => {
-        await declareQueue(channel, queue, definition.bindings);
+        await declareQueue(
+          channel,
+          queue,
+          definition.bindings,
+          definition.retry !== undefined,
+        );
         await channel.consume(queue, (msg) => {
           if (msg === null) {
             this.logger.warn(
@@ -167,18 +201,22 @@ export class MessageConsumers
   ): Promise<void> {
     const store = this.idempotency as IdempotencyStore<Tx>;
     const messageId = msg.properties.messageId as string | undefined;
+    const retried = this.retryState(msg);
+    const caller =
+      retried?.caller ?? (msg.properties.userId as string | undefined);
+    const previousDeliveries = (retried?.retries ?? 0) + deliveryCount(msg);
+    const routingKey = retried?.routingKey ?? msg.fields.routingKey;
     let envelope: MessageEnvelope | undefined;
     try {
-      const caller = msg.properties.userId as string | undefined;
       if (caller === undefined || caller === "") {
         throw new PoisonMessageError("message has no user_id");
       }
       envelope = parseEnvelope(msg.content);
-      if (envelope.type !== msg.fields.routingKey) {
+      if (envelope.type !== routingKey) {
         // A publisher may only use routing keys it is allowed to, but the
         // body could claim another type; handle what the broker routed.
         throw new PoisonMessageError(
-          `envelope type ${envelope.type} does not match routing key ${msg.fields.routingKey}`,
+          `envelope type ${envelope.type} does not match routing key ${routingKey}`,
         );
       }
       let data: T;
@@ -200,7 +238,7 @@ export class MessageConsumers
           envelope: received,
           data,
           caller,
-          previousDeliveries: deliveryCount(msg),
+          previousDeliveries,
           tx,
           afterCommit: (fn) => committed.push(fn),
         });
@@ -222,12 +260,118 @@ export class MessageConsumers
         this.settle(() => channel.nack(msg, false, false));
         return;
       }
-      const delivery = deliveryCount(msg) + 1;
+      const delivery = previousDeliveries + 1;
       this.logger.warn(
         `${queue}: ${id} failed (delivery ${delivery}/${MAX_DELIVERIES}): ${message(err)}`,
       );
-      this.settle(() => channel.nack(msg, false, true));
+      if (definition.retry === undefined) {
+        this.settle(() => channel.nack(msg, false, true));
+        return;
+      }
+      if (delivery >= MAX_DELIVERIES) {
+        this.logger.error(
+          `${queue}: parked ${id} after ${delivery} deliveries`,
+        );
+        this.settle(() => channel.nack(msg, false, false));
+        return;
+      }
+      await this.retryLater(channel, queue, msg, {
+        caller: caller ?? "",
+        routingKey,
+        retries: delivery,
+        delayMs: definition.retry.delayMs,
+        id,
+      });
     }
+  }
+
+  /**
+   * A copy of a retried message is published by this service, so its
+   * `user_id` is ours; the original caller and routing key travel in headers. Only a
+   * message whose broker-checked `user_id` is this service is trusted to
+   * carry one: nobody else can publish as us.
+   */
+  private retryState(
+    msg: ConsumeMessage,
+  ): { caller: string; retries: number; routingKey: string } | undefined {
+    if (msg.properties.userId !== this.options.serviceName) return undefined;
+    const headers = msg.properties.headers ?? {};
+    const caller: unknown = headers[CALLER_HEADER];
+    const retries: unknown = headers[RETRIES_HEADER];
+    const routingKey: unknown = headers[ROUTING_KEY_HEADER];
+    if (
+      typeof caller !== "string" ||
+      typeof retries !== "number" ||
+      typeof routingKey !== "string"
+    ) {
+      return undefined;
+    }
+    return { caller, retries, routingKey };
+  }
+
+  /**
+   * Publishes a copy into `<queue>.retry` with a per-message TTL; when it
+   * expires the broker dead-letters it back into the queue. The original is
+   * acked only once the broker confirmed the copy, so a failed publish falls
+   * back to an immediate requeue and nothing is lost.
+   */
+  private async retryLater(
+    channel: Channel,
+    queue: string,
+    msg: ConsumeMessage,
+    retry: {
+      caller: string;
+      routingKey: string;
+      retries: number;
+      delayMs: number;
+      id: string;
+    },
+  ): Promise<void> {
+    const props = msg.properties;
+    // Broker headers (x-delivery-count, x-death, …) describe the old copy.
+    const headers = Object.fromEntries(
+      Object.entries(props.headers ?? {}).filter(([k]) => !k.startsWith("x-")),
+    );
+    const options: Options.Publish & { messageId: string; timeout: number } = {
+      messageId: (props.messageId as string | undefined) ?? retry.id,
+      userId: this.options.serviceName,
+      persistent: true,
+      mandatory: true,
+      expiration: String(retry.delayMs),
+      headers: {
+        ...headers,
+        [RETRIES_HEADER]: retry.retries,
+        [CALLER_HEADER]: retry.caller,
+        [ROUTING_KEY_HEADER]: retry.routingKey,
+      },
+      timeout: RETRY_PUBLISH_TIMEOUT_MS,
+    };
+    for (const key of [
+      "appId",
+      "type",
+      "contentType",
+      "contentEncoding",
+      "correlationId",
+      "timestamp",
+    ] as const) {
+      const value: unknown = props[key];
+      if (value !== undefined) Object.assign(options, { [key]: value });
+    }
+    try {
+      await this.amqp.publish(
+        DEAD_LETTER_EXCHANGE,
+        retryQueueName(queue),
+        msg.content,
+        options,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `${queue}: could not delay the retry of ${retry.id}, requeueing it: ${message(err)}`,
+      );
+      this.settle(() => channel.nack(msg, false, true));
+      return;
+    }
+    this.settle(() => channel.ack(msg));
   }
 
   private async acquire(): Promise<void> {
@@ -275,6 +419,7 @@ export async function declareQueue(
   channel: Channel,
   queue: string,
   bindings: Binding[],
+  withRetry = false,
 ): Promise<void> {
   const parking = `${queue}.dlq`;
   await channel.assertQueue(parking, {
@@ -294,6 +439,33 @@ export async function declareQueue(
   for (const binding of bindings) {
     await channel.bindQueue(queue, binding.exchange, binding.routingKey);
   }
+  if (withRetry) await declareRetryQueue(channel, queue);
+}
+
+/** `<queue>.retry`, where a failed message waits before it is delivered again. */
+export function retryQueueName(queue: string): string {
+  return `${queue}.retry`;
+}
+
+/**
+ * The retry queue holds copies until their per-message TTL expires, then
+ * dead-letters them to `nexus.dlx` as `<queue>.due`, which the queue itself is
+ * bound to. Everything goes through `nexus.dlx`, the one exchange outside its
+ * own namespace a service may write to.
+ */
+async function declareRetryQueue(channel: Channel, queue: string) {
+  const retry = retryQueueName(queue);
+  const due = `${queue}.due`;
+  await channel.assertQueue(retry, {
+    durable: true,
+    arguments: {
+      "x-queue-type": "quorum",
+      "x-dead-letter-exchange": DEAD_LETTER_EXCHANGE,
+      "x-dead-letter-routing-key": due,
+    },
+  });
+  await channel.bindQueue(retry, DEAD_LETTER_EXCHANGE, retry);
+  await channel.bindQueue(queue, DEAD_LETTER_EXCHANGE, due);
 }
 
 function deliveryCount(msg: ConsumeMessage): number {
