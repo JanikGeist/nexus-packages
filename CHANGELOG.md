@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-05
+
+### Changed
+
+- First release published through npm trusted publishing (OIDC) without a registry token, which also validates the trusted publisher of every package. No code changes since 1.0.0
+
+## [1.0.0] - 2026-12-05
+
 ### Added
 
 - nexus-messaging 0.3.0: delayed retry per consumer (`retry: { delayMs }`): a failed message waits in a TTL retry queue `<queue>.retry` and is dead-lettered back, instead of being requeued at once; it is still parked after 6 deliveries

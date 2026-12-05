@@ -1,6 +1,6 @@
 {
   "name": "@nexusofconstructs/authz",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "Apache-2.0",
   "description": "Forwarded-identity, admin and service-token guards, Keycloak service tokens (client credentials, token exchange) and the MCP tool decorator for the NexusOfConstructs NestJS services",
   "main": "dist/index.js",
