@@ -1,6 +1,6 @@
 {
   "name": "@nexusofconstructs/config",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "Apache-2.0",
   "description": "Shared ESLint (flat config), Prettier and tsconfig presets for the NexusOfConstructs TypeScript repos",
   "exports": {

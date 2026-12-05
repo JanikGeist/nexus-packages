@@ -1,6 +1,6 @@
 {
   "name": "@nexusofconstructs/http",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "Apache-2.0",
   "description": "RFC 9457 Problem Details error responses (exception filter, validation errors, Swagger schema) and an SSRF-safe fetch for the NexusOfConstructs services",
   "main": "dist/index.js",
