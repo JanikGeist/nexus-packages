@@ -1,17 +1,17 @@
 # nexus-packages
 
 Shared TypeScript packages for the NestJS services of
-[Nexus of Constructs](https://nexusofconstructs.de), published to GitHub Packages
-under the `@janikgeist` scope. The platform's infrastructure and the list of
+[Nexus of Constructs](https://nexusofconstructs.de), published to npm under the
+`@nexusofconstructs` scope, with provenance. The platform's infrastructure and the list of
 services are described in [nexus-infra](https://github.com/JanikGeist/nexus-infra).
 
-| Package                                             | What it holds                                                                                                                          |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@janikgeist/nexus-authz`](packages/authz)         | Forwarded-identity, admin and service-token guards, `@CurrentIdentity()`, Keycloak service tokens (client credentials, token exchange) |
-| [`@janikgeist/nexus-messaging`](packages/messaging) | RabbitMQ publisher, transactional outbox and idempotent consumers                                                                      |
-| [`@janikgeist/nexus-http`](packages/http)           | RFC 9457 Problem Details errors: exception filter, validation factory, Swagger schema                                                  |
-| [`@janikgeist/nexus-config`](packages/config)       | Shared ESLint (flat config), Prettier and tsconfig presets                                                                             |
-| [`@janikgeist/nexus-testing`](packages/testing)     | Integration test harness: real MySQL and RabbitMQ in Testcontainers, a migrated database and an isolated vhost per test file           |
+| Package                                              | What it holds                                                                                                                          |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@nexusofconstructs/authz`](packages/authz)         | Forwarded-identity, admin and service-token guards, `@CurrentIdentity()`, Keycloak service tokens (client credentials, token exchange) |
+| [`@nexusofconstructs/messaging`](packages/messaging) | RabbitMQ publisher, transactional outbox and idempotent consumers                                                                      |
+| [`@nexusofconstructs/http`](packages/http)           | RFC 9457 Problem Details errors: exception filter, validation factory, Swagger schema                                                  |
+| [`@nexusofconstructs/config`](packages/config)       | Shared ESLint (flat config), Prettier and tsconfig presets                                                                             |
+| [`@nexusofconstructs/testing`](packages/testing)      | Integration test harness: real MySQL and RabbitMQ in Testcontainers, a migrated database and an isolated vhost per test file           |
 
 ## Shared CI workflows
 
@@ -72,28 +72,16 @@ jobs:
   }
   ```
 
-- The other private repos may call these workflows because this repo's Actions access is set to
-  "accessible from repositories owned by the user".
+- This repo is public, so any repo can call these workflows; pin them to a release's
+  full commit SHA with the tag as a comment (`node-service.yml@<sha> # v1.0.0`).
 
 ## Using a package in a service
 
-1. Add an `.npmrc` next to the service's `package.json`. It routes only the
-   `@janikgeist` scope to GitHub; everything else still comes from npmjs.com:
+Install with an **exact** version, no token or `.npmrc` needed:
 
-   ```
-   @janikgeist:registry=https://npm.pkg.github.com
-   //npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}
-   ```
-
-2. Install with an **exact** version: `npm install --save-exact @janikgeist/nexus-authz@0.1.0`.
-
-3. Installs need a token in `NODE_AUTH_TOKEN`, even for reading:
-   - **Service CI:** the repo's own `GITHUB_TOKEN` with `permissions: packages: read`.
-     The service repo must be granted read access in the package's settings
-     (_Package settings → Manage Actions access_).
-   - **Local machine / VPS:** a classic personal access token with only the
-     `read:packages` scope. Fine-grained tokens don't work with GitHub Packages.
-     Docker builds receive it as a BuildKit secret so it never lands in an image layer.
+```bash
+npm install --save-exact @nexusofconstructs/authz@1.0.0
+```
 
 ## Development
 
@@ -105,18 +93,19 @@ npm run build && npm run pack:check   # what CI runs before a release
 
 Packages live in `packages/<name>` as npm workspaces. Shared tooling (TypeScript,
 ESLint, Prettier, Jest) is installed at the root; this repo lints with
-`@janikgeist/nexus-config` from source.
-
-A **new package** has no read access for any repo: grant it once per consuming
-repo in the package settings on GitHub (_Manage Actions access_), or their CI's
-`npm ci` fails with `403 read_package`.
+`@nexusofconstructs/config` from source.
 
 ## Releasing
 
 See [docs/branching-and-prs.md](docs/branching-and-prs.md). In short: bump the
 `version` of each changed package in its `package.json` as part of the PR, merge,
 then push a `v*` tag. CI publishes every package whose version isn't in the
-registry yet; unchanged packages are skipped.
+registry yet; unchanged packages are skipped. Publishing goes through npm trusted
+publishing (OIDC from this repo's `ci-cd.yml`, no token). A **new package** is
+published once with the `NPM_TOKEN` secret, because npm can only attach a trusted
+publisher to a package that exists; add it on npmjs.com afterwards (_Settings →
+Trusted publishing_: GitHub Actions, `JanikGeist/nexus-packages`, workflow
+`ci-cd.yml`).
 
 ## License
 

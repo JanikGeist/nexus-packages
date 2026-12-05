@@ -1,39 +1,39 @@
-# @janikgeist/nexus-config
+# @nexusofconstructs/config
 
 The one lint, format and TypeScript configuration of the NexusOfConstructs
 TypeScript repos (Engineering Guidelines 4.1). Repos extend it and keep no rules
 or options of their own; a rule change is a release of this package plus an
 exact version bump in each repo.
 
-| Export                                        | What                                                                                                                                    |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `@janikgeist/nexus-config/eslint`             | ESLint 9 flat config: `nestjs({ tsconfigRootDir })` for services and libraries, plus `sharedRules` and `prettier` for the Nuxt frontend |
-| `@janikgeist/nexus-config/prettier`           | Prettier defaults (double quotes, trailing commas, width 80)                                                                            |
-| `@janikgeist/nexus-config/tsconfig.base.json` | Strict base tsconfig for the NestJS services                                                                                            |
+| Export                                         | What                                                                                                                                    |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `@nexusofconstructs/config/eslint`             | ESLint 9 flat config: `nestjs({ tsconfigRootDir })` for services and libraries, plus `sharedRules` and `prettier` for the Nuxt frontend |
+| `@nexusofconstructs/config/prettier`           | Prettier defaults (double quotes, trailing commas, width 80)                                                                            |
+| `@nexusofconstructs/config/tsconfig.base.json` | Strict base tsconfig for the NestJS services                                                                                            |
 
 ## NestJS service
 
 ```bash
-npm install --save-dev --save-exact @janikgeist/nexus-config@0.1.0
+npm install --save-dev --save-exact @nexusofconstructs/config@0.1.0
 npm install --save-dev eslint@^9 prettier@^3
 ```
 
 ```js
 // eslint.config.mjs
-import { nestjs } from "@janikgeist/nexus-config/eslint";
+import { nestjs } from "@nexusofconstructs/config/eslint";
 
 export default nestjs({ tsconfigRootDir: import.meta.dirname });
 ```
 
 ```jsonc
 // package.json
-"prettier": "@janikgeist/nexus-config/prettier"
+"prettier": "@nexusofconstructs/config/prettier"
 ```
 
 ```jsonc
 // tsconfig.json: only paths and repo-specific additions stay here
 {
-  "extends": "@janikgeist/nexus-config/tsconfig.base.json",
+  "extends": "@nexusofconstructs/config/tsconfig.base.json",
   "compilerOptions": { "outDir": "./dist", "baseUrl": "./" },
 }
 ```
@@ -53,7 +53,7 @@ and these on top:
 
 ```js
 // eslint.config.mjs
-import { prettier, sharedRules } from "@janikgeist/nexus-config/eslint";
+import { prettier, sharedRules } from "@nexusofconstructs/config/eslint";
 import withNuxt from "./.nuxt/eslint.config.mjs";
 
 export default withNuxt({ rules: sharedRules }).append(prettier);

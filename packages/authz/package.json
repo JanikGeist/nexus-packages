@@ -1,6 +1,6 @@
 {
-  "name": "@janikgeist/nexus-authz",
-  "version": "0.9.0",
+  "name": "@nexusofconstructs/authz",
+  "version": "1.0.0",
   "license": "Apache-2.0",
   "description": "Forwarded-identity, admin and service-token guards, Keycloak service tokens (client credentials, token exchange) and the MCP tool decorator for the NexusOfConstructs NestJS services",
   "main": "dist/index.js",
@@ -41,7 +41,8 @@
     "directory": "packages/authz"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public",
+    "provenance": true
   },
   "engines": {
     "node": ">=20"

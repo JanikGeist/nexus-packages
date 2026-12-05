@@ -1,4 +1,4 @@
-# @janikgeist/nexus-authz
+# @nexusofconstructs/authz
 
 Request authentication for the NexusOfConstructs NestJS services:
 
@@ -18,7 +18,7 @@ Request authentication for the NexusOfConstructs NestJS services:
 ## Setup
 
 ```ts
-import { AuthzModule } from "@janikgeist/nexus-authz";
+import { AuthzModule } from "@nexusofconstructs/authz";
 
 @Module({
   imports: [AuthzModule.forRoot({ serviceName: "nexus-todos" })],
@@ -53,7 +53,7 @@ The configuration is validated when the app boots. An invalid one throws
 import {
   AdminGuard, CurrentIdentity, DelegatedIdentityGuard, DelegatedRequest, DelegatedUserId,
   ForwardedIdentityGuard, Identity, ServiceTokenGuard,
-} from "@janikgeist/nexus-authz";
+} from "@nexusofconstructs/authz";
 
 @Get("me")
 @UseGuards(ForwardedIdentityGuard)        // 401 without a valid access token
@@ -79,7 +79,7 @@ granted(@DelegatedUserId() userId: string) {} // the user of an exchanged token;
 `Identity` is `{ userId, email, username, roles }`, with the token's `ROLE_*` realm roles.
 Helpers: `hasRole`, `isAdmin`, `parseRolesHeader`.
 
-## Tests (`@janikgeist/nexus-authz/testing`)
+## Tests (`@nexusofconstructs/authz/testing`)
 
 `createTestOidc()` is a local issuer with its own key pair, so tests verify real tokens:
 
@@ -133,14 +133,14 @@ exchanges a user's token for services listed as exchangers. Both lists live in n
 
 `createTestOidc().serviceToken(caller, audience, { userId? })` issues both kinds in tests.
 
-## MCP tools (`@janikgeist/nexus-authz/mcp`)
+## MCP tools (`@nexusofconstructs/authz/mcp`)
 
 Routes opt in as tools for AI clients (nexus-mcp reads them from the service's
 `/openapi.json`). Needs `@nestjs/swagger`, so it has its own entry point.
 
 ```ts
 import { ApiParam } from "@nestjs/swagger";
-import { McpTool } from "@janikgeist/nexus-authz/mcp";
+import { McpTool } from "@nexusofconstructs/authz/mcp";
 
 @Get(":id")
 @ApiParam({ name: "id", format: "uuid" })
@@ -158,7 +158,7 @@ Enforce it in the service's tests, so CI fails on a mistake:
 import {
   checkMcpToolGuards,
   checkMcpToolsInDocument,
-} from "@janikgeist/nexus-authz/mcp";
+} from "@nexusofconstructs/authz/mcp";
 
 expect(
   checkMcpToolsInDocument(SwaggerModule.createDocument(app, config)),

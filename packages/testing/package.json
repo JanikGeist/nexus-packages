@@ -1,6 +1,6 @@
 {
-  "name": "@janikgeist/nexus-testing",
-  "version": "0.1.1",
+  "name": "@nexusofconstructs/testing",
+  "version": "1.0.0",
   "license": "Apache-2.0",
   "description": "Integration test harness for the NexusOfConstructs NestJS services: real MySQL and RabbitMQ in Testcontainers, a migrated database and an isolated broker vhost per test file",
   "main": "dist/index.js",
@@ -41,7 +41,8 @@
     "directory": "packages/testing"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public",
+    "provenance": true
   },
   "engines": {
     "node": ">=20"

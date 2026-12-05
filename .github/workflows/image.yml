@@ -20,10 +20,6 @@ on:
         description: Dockerfile stage to build (defaults to the last stage)
         type: string
         default: ""
-      npm-token:
-        description: Pass the run's token as the BuildKit secret `npm_token` (for @janikgeist/* from GitHub Packages)
-        type: boolean
-        default: true
     outputs:
       image:
         description: The image without tag or digest, e.g. ghcr.io/janikgeist/nexus-todos
@@ -88,8 +84,6 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           sbom: true
           provenance: mode=max
-          # The Dockerfile mounts it as a BuildKit secret, so it never lands in a layer.
-          secrets: ${{ inputs.npm-token && format('npm_token={0}', secrets.GITHUB_TOKEN) || '' }}
 
       - name: Summary
         env:

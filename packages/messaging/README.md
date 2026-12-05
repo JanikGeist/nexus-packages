@@ -1,4 +1,4 @@
-# @janikgeist/nexus-messaging
+# @nexusofconstructs/messaging
 
 RabbitMQ messaging for the NexusOfConstructs NestJS services: a publisher, a
 transactional outbox and idempotent consumers on the topology that nexus-infra
@@ -77,7 +77,7 @@ consumer can trust it as the caller, the way it trusts the JWT `caller` claim.
      MessagingModule,
      prismaIdempotencyStore,
      prismaOutboxStore,
-   } from "@janikgeist/nexus-messaging";
+   } from "@nexusofconstructs/messaging";
    import type { Prisma } from "@prisma/client";
 
    MessagingModule.forRoot({

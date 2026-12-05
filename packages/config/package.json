@@ -1,6 +1,6 @@
 {
-  "name": "@janikgeist/nexus-config",
-  "version": "0.1.0",
+  "name": "@nexusofconstructs/config",
+  "version": "1.0.0",
   "license": "Apache-2.0",
   "description": "Shared ESLint (flat config), Prettier and tsconfig presets for the NexusOfConstructs TypeScript repos",
   "exports": {
@@ -20,7 +20,8 @@
     "directory": "packages/config"
   },
   "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
+    "access": "public",
+    "provenance": true
   },
   "engines": {
     "node": ">=20"
