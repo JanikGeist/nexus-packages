@@ -9,8 +9,11 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
     groups:
+      # Prettier stays out and gets its own PR: a new version can format files differently,
+      # which fails the format check and would hold up every other update in the group.
       minor-and-patch:
         update-types: [minor, patch]
+        exclude-patterns: ["prettier"]
 
   - package-ecosystem: github-actions
     directory: /
