@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- The shared `symfony.yml` workflow uses setup-php 2.41.0
 - nexus-config needs at least typescript-eslint 8.79, eslint-config-prettier 10.2 and eslint-plugin-prettier 5.5.7; the development dependencies (NestJS 11.2.16, class-validator 0.15, test tools) are updated too
 
 ## [1.0.1] - 2026-12-05
