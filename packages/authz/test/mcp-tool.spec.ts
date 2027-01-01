@@ -42,7 +42,7 @@ class GoodController {
   @ApiParam({ name: "id", format: "uuid" })
   @McpTool({ name: "get", description: "One of your things" })
   get(@Param("id") id: string) {
-    return id;
+    return { id };
   }
 
   @Post(":id/done")
@@ -66,12 +66,12 @@ class GoodController {
     idempotentHint: true,
   })
   complete(@Param("id") id: string) {
-    return id;
+    return { id };
   }
 
   @Delete(":id")
   remove(@Param("id") id: string) {
-    return id;
+    return { id };
   }
 }
 
@@ -119,7 +119,7 @@ class AdminController {
   @Get(":name")
   @McpTool({ name: "list", description: "Admin listing" })
   list(@Param("name") name: string) {
-    return name;
+    return { name };
   }
 
   @Post()

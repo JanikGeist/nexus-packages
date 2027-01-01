@@ -39,5 +39,10 @@
     "ts-node": "^10.9.2",
     "typescript": "^5.5.4"
   },
-  "prettier": "./packages/config/src/prettier.json"
+  "prettier": "./packages/config/src/prettier.json",
+  "overrides": {
+    "dockerode": {
+      "uuid": "^11.1.1"
+    }
+  }
 }
