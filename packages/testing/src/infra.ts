@@ -4,9 +4,9 @@
  * Bump them together with nexus-infra.
  */
 export const MYSQL_IMAGE =
-  "mysql:8.4.11@sha256:24989179f58856db763f418010c1169fecc944e3ec1ea7e921572d83eb070f70";
+  "mysql:8.4.13.1@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea";
 export const RABBITMQ_IMAGE =
-  "rabbitmq:4.1-management-alpine@sha256:a40e9a1ed1d87d4297e1ce67276af4a25e6e6acaad8206ff01884402e5d4b850";
+  "rabbitmq:4.4-management-alpine@sha256:83234e1db7e689cc6cdc0bc1f2d05ca73262f172d5755964d02231332a996794";
 
 /** Throwaway credentials of the throwaway containers. */
 export const MYSQL_ROOT_PASSWORD = "test";

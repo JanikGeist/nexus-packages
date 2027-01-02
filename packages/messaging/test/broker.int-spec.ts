@@ -176,4 +176,29 @@ describe("delayed retry against a real RabbitMQ", () => {
     expect(calls).toBe(MAX_DELIVERIES);
     expect(await broker.messageCount("todos.broken.retry")).toBe(0);
   });
+
+  // Without `retry` the broker counts the attempts. Since RabbitMQ 4.3 only
+  // basic.reject counts towards x-delivery-limit: a basic.nack would requeue
+  // a message that keeps failing forever.
+  it("parks a message that keeps failing without a delayed retry", async () => {
+    const previous: number[] = [];
+    await consumers.register({
+      purpose: "stuck",
+      bindings: [{ exchange: "nexus.commands", routingKey: "todos.stuck" }],
+      handle: async ({ previousDeliveries }) => {
+        previous.push(previousDeliveries);
+        throw new Error("always");
+      },
+    });
+    const env = createEnvelope("todos.stuck", {}, "nexus-files");
+
+    await broker.publishAs("files", "nexus.commands", "todos.stuck", env);
+    await until(
+      async () => (await broker.messageCount("todos.stuck.dlq")) === 1,
+    );
+
+    expect(previous).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(previous).toHaveLength(MAX_DELIVERIES);
+    expect(await broker.messageCount("todos.stuck")).toBe(0);
+  });
 });

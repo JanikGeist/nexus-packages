@@ -265,7 +265,7 @@ export class MessageConsumers
         `${queue}: ${id} failed (delivery ${delivery}/${MAX_DELIVERIES}): ${message(err)}`,
       );
       if (definition.retry === undefined) {
-        this.settle(() => channel.nack(msg, false, true));
+        this.settle(() => requeue(channel, msg));
         return;
       }
       if (delivery >= MAX_DELIVERIES) {
@@ -368,7 +368,7 @@ export class MessageConsumers
       this.logger.warn(
         `${queue}: could not delay the retry of ${retry.id}, requeueing it: ${message(err)}`,
       );
-      this.settle(() => channel.nack(msg, false, true));
+      this.settle(() => requeue(channel, msg));
       return;
     }
     this.settle(() => channel.ack(msg));
@@ -390,7 +390,7 @@ export class MessageConsumers
   }
 
   /**
-   * Acks or nacks on the channel the message came in on. If that channel has
+   * Acks, nacks or rejects on the channel the message came in on. If that channel has
    * closed since, the broker already requeued the message; nothing to do.
    */
   private settle(fn: () => void): void {
@@ -466,6 +466,15 @@ async function declareRetryQueue(channel: Channel, queue: string) {
   });
   await channel.bindQueue(retry, DEAD_LETTER_EXCHANGE, retry);
   await channel.bindQueue(queue, DEAD_LETTER_EXCHANGE, due);
+}
+
+/**
+ * Gives a failed message back to its queue with basic.reject: since RabbitMQ
+ * 4.3 a basic.nack no longer counts towards `x-delivery-limit`, so a message
+ * that keeps failing would be redelivered forever instead of being parked.
+ */
+function requeue(channel: Channel, msg: ConsumeMessage): void {
+  channel.reject(msg, true);
 }
 
 function deliveryCount(msg: ConsumeMessage): number {
