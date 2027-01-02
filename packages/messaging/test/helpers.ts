@@ -39,6 +39,7 @@ export function fakeRawChannel() {
     }),
     ack: jest.fn(),
     nack: jest.fn(),
+    reject: jest.fn(),
   };
 }
 export type FakeRawChannel = ReturnType<typeof fakeRawChannel>;

@@ -8,9 +8,19 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
-- nexus-testing uses testcontainers 12 and needs Node 22.22 or newer
-- The shared `symfony.yml` workflow uses setup-php 2.41.0
 - nexus-config needs at least typescript-eslint 8.79, eslint-config-prettier 10.2 and eslint-plugin-prettier 5.5.7; the development dependencies (NestJS 11.2.16, class-validator 0.15, test tools) are updated too
+
+## [1.1.0] - 2027-01-02
+
+### Fixed
+
+- nexus-messaging 1.0.2: a message that keeps failing in a consumer without delayed retry is parked after 6 deliveries on RabbitMQ 4.3 and later too. Failed messages go back with `basic.reject`, because `basic.nack` no longer counts towards the delivery limit there. Update every consuming service before its broker
+
+### Changed
+
+- nexus-testing 1.1.0: the integration tests run on MySQL 8.4.13.1 and RabbitMQ 4.4
+- nexus-testing 1.1.0 uses testcontainers 12 and needs Node 22.22 or newer
+- The shared `symfony.yml` workflow uses setup-php 2.41.0
 
 ## [1.0.1] - 2026-12-05
 
@@ -187,7 +197,8 @@ All notable changes to this project are documented here. The format is based on
 - Initial release
 - Add @janikgeist/nexus-authz package
 
-[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/JanikGeist/nexus-packages/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/JanikGeist/nexus-packages/compare/v1.0.1...v1.1.0
 [0.20.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.19.1...v0.20.0
 [0.19.1]: https://github.com/JanikGeist/nexus-packages/compare/v0.19.0...v0.19.1
 [0.19.0]: https://github.com/JanikGeist/nexus-packages/compare/v0.18.0...v0.19.0

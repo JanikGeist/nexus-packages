@@ -115,7 +115,7 @@ describe("MessageConsumers", () => {
 
     await deliver(msg);
 
-    expect(raw.nack).toHaveBeenCalledWith(msg, false, true);
+    expect(raw.reject).toHaveBeenCalledWith(msg, true);
     expect(store?.processed.size).toBe(0);
   });
 
@@ -481,7 +481,7 @@ describe("MessageConsumers", () => {
       await deliver(msg);
       await tick();
 
-      expect(raw.nack).toHaveBeenCalledWith(msg, false, true);
+      expect(raw.reject).toHaveBeenCalledWith(msg, true);
       expect(raw.ack).not.toHaveBeenCalled();
       warn.mockRestore();
     });
